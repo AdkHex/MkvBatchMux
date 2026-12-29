@@ -74,6 +74,31 @@ export function measuredAsDifferentCut(file: ExternalFile): boolean {
   });
 }
 
+/** What separates the dub from its video is minor cuts and nothing else: a
+ *  second or two of black each, as the engine sized them. Fix minor cuts
+ *  takes these without being asked. */
+export function measuredAsMinorCuts(file: ExternalFile): boolean {
+  const cut = measurementsOf(file).filter((m) => {
+    if (m.error) return false;
+    const scan = m.timeline && !m.timeline.error ? m.timeline : null;
+    return scan ? scan.cuts.length > 0 || (scan.edits?.length ?? 0) > 0 : isBlockingCut(m);
+  });
+  return cut.length > 0 && cut.every((m) => m.isMinorCuts === true);
+}
+
+/** Every step the measurement found is a slip of about a frame: the delay
+ *  holds through it, so it is no cut to tell anyone about. */
+export function measuredAsSlip(file: ExternalFile): boolean {
+  const stepped = measurementsOf(file).filter((m) => !m.error && m.isLikelyCut);
+  return stepped.length > 0 && stepped.every((m) => m.isMinorSlip === true);
+}
+
+/** Offered Fix minor cuts, and fixed after measuring when that is on: a row
+ *  Conform is offered for whose cuts are all minor. */
+export function offersMinorFix(file: ExternalFile | undefined, video: VideoFile | undefined): boolean {
+  return offersConform(file, video) && Boolean(file) && measuredAsMinorCuts(file!);
+}
+
 /** Whether the conformed copy is the one in use with `video`. A copy made
  *  for another video is not: the mux takes the original instead. */
 export function conformedFor(file: ExternalFile, video: Pick<VideoFile, "path" | "name"> | undefined): boolean {

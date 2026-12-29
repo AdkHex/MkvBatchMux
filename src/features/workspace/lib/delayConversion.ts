@@ -38,8 +38,10 @@ export function isBlockingCut(measured: { isLikelyCut?: boolean | null; isMinorS
 }
 
 /** Whether the survey failed to place the pair at all, so a wider search may find it: no delay,
- *  or too weak a match to use. A cut or an implausible size is an answer, not a miss. */
+ *  or too weak a match to use. A cut or an implausible size is an answer, not a miss, and a pair
+ *  the engine already searched that far itself has nothing further out to find. */
 export function needsWiderSearch(result: SyncResult): boolean {
+  if (result.searchedWide) return false;
   return Boolean(result.error) || sourceDelayMs(result) === null || isUnconvincing(result);
 }
 

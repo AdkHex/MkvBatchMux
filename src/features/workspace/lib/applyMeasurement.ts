@@ -36,6 +36,7 @@ export function buildMeasuredDelay(
     ...(result.method ? { method: result.method } : {}),
     ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
     ...(result.isMinorSlip ? { isMinorSlip: true } : {}),
+    ...(result.isMinorCuts ? { isMinorCuts: true, cutCount: result.cutCount ?? null, largestCutMs: result.largestCutMs ?? null } : {}),
     ...(result.windowDetails && result.windowDetails.length > 0
       ? { windows: result.windowDetails, agreeingWindows: result.agreeingWindows ?? null }
       : {}),
@@ -168,6 +169,9 @@ export function acceptWithheldMeasurement(file: ExternalFile, trackId: number | 
       elapsedMs: null,
       isLikelyCut: measured.isLikelyCut,
       isMinorSlip: measured.isMinorSlip ?? false,
+      isMinorCuts: measured.isMinorCuts ?? false,
+      cutCount: measured.cutCount ?? null,
+      largestCutMs: measured.largestCutMs ?? null,
       isRateMismatch: measured.isRateMismatch,
       primaryFps: measured.primaryFps,
     },

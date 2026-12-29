@@ -13,8 +13,11 @@ import {
   conformedSubtitleIssues,
   conformRefusal,
   fileConformBlocker,
+  measuredAsMinorCuts,
+  measuredAsSlip,
   muxedSubtitleCount,
   offersConform,
+  offersMinorFix,
   undoConform,
 } from "./conform";
 import { measureOutcome } from "./measureVerdict";
@@ -91,6 +94,26 @@ describe("which rows can be conformed", () => {
     expect(canConform(dub({ measuredDelay: measured() }), video(2))).toBe(true);
     // Not measured at all: nothing to say it is another cut.
     expect(canConform(dub({ measuredDelay: undefined }), video(2))).toBe(false);
+  });
+
+  it("tells minor cuts, which are fixed without being asked, from a different cut and from a slip", () => {
+    const minor = dub({ measuredDelay: measured({ isLikelyCut: true, isMinorCuts: true, cutCount: 2, largestCutMs: 1000 }) });
+    expect(measuredAsMinorCuts(minor)).toBe(true);
+    expect(offersMinorFix(minor, video(2))).toBe(true);
+    // A scene is a different cut: Conform is offered, and nothing is done by itself.
+    expect(measuredAsMinorCuts(dub())).toBe(false);
+    expect(offersConform(dub(), video(2))).toBe(true);
+    expect(offersMinorFix(dub(), video(2))).toBe(false);
+    // A slip of a frame needs nothing done, and a clean row has no cuts at all.
+    const slip = dub({ measuredDelay: measured({ isLikelyCut: true, isMinorSlip: true }) });
+    expect(measuredAsSlip(slip)).toBe(true);
+    expect(measuredAsMinorCuts(slip)).toBe(false);
+    expect(measuredAsSlip(dub())).toBe(false);
+    expect(measuredAsMinorCuts(dub({ measuredDelay: measured() }))).toBe(false);
+    // Minor cuts in a file that cannot be conformed as it is are not taken.
+    expect(offersMinorFix({ ...minor, includeSubtitles: true, tracks: [...minor.tracks!, { id: "1", type: "subtitle" }] }, video(2))).toBe(false);
+    // Already fixed for this video: nothing more to do.
+    expect(offersMinorFix(applyConformResult(minor, result(), { sourceTrack: 0, videoPath: video(2).path }), video(2))).toBe(false);
   });
 
   it("offers a row whose timeline scan found edits, and not one it found clean", () => {

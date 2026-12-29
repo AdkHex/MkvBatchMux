@@ -67,6 +67,9 @@ beforeEach(() => {
 describe("useConform", () => {
   it("sends Preferences' mode, codec and folder, keeps a failure off the file, and ends once", async () => {
     expect(conformOptions(undefined)).toEqual({ mode: "render", codec: "same", outputDir: null, maxWorkers: 2 });
+    // Fix minor cuts cuts a dub on its own frames whatever mode is saved.
+    expect(conformOptions(undefined, { lossless: true }).mode).toBe("lossless");
+    expect(conformOptions({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, conformMode: "render" }, { lossless: true }).mode).toBe("lossless");
     expect(conformOptions({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, conformMode: "lossless", conformCodec: "flac", conformOutputDir: " E:\\C " })).toEqual({ mode: "lossless", codec: "flac", outputDir: "E:\\C", maxWorkers: 2 });
 
     let files = [cutDub(1), cutDub(2)];

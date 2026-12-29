@@ -102,7 +102,7 @@ the same analysis engine as
 [AudioSyncMaster](https://github.com/AdkHex/AudioSyncMaster), and is built to
 report the **same number** for the same files:
 
-- The engine is pinned to an AudioSyncMaster **release** (`v2.24.0`), never to
+- The engine is pinned to an AudioSyncMaster **release** (`v2.25.0`), never to
   its `main` branch. Settings → *Audio analysis engine* shows the stamp.
 - The measurement parameters (sample windows, window length, maximum offset)
   default to AudioSyncMaster's (6 × 45 s, 60 s) and are editable in Settings →
@@ -110,9 +110,13 @@ report the **same number** for the same files:
   AudioSyncMaster, set the same values here — a different window count samples
   different points in the film and gives a different number. The request is
   the one AudioSyncMaster sends: no fast pass, whatever the search range.
-- The **cut check** is on here and off there by default. It decides whether a
-  jump in the offset is called a different cut and held back, or filled in
-  with a note; the delay is the same either way.
+- What follows the windows is the engine's, not either app's: a pair that is
+  not one clean delay is laid along its whole timeline, and a dub nothing was
+  found of within the search range is looked for over five minutes. Both apps
+  ask for both by default, so neither can differ by which steps it ran.
+- The **cut check** is on in both by default. It decides whether a jump in
+  the offset is called a cut and held back, or filled in with a note; the
+  delay is the same either way.
 - The reference track defaults to the video's **first audio stream**, as in
   AudioSyncMaster. Choose another in the *Reference audio track* panel.
 - FFmpeg decodes the audio. Older builds (6.1, Ubuntu 24.04's) decode the
@@ -142,16 +146,52 @@ Each of those has an **Apply anyway** action once you've checked the files.
 
 ### Speed
 
-Measuring reads six 45 s windows from each file, a few seconds per pair even
-for a film. A pair those windows cannot place -- typically a dub that lacks
-the video's recap, +92 s being common, beyond the 60 s they search -- is
-measured once more with a five-minute search over one long window and an end
-check, which also takes seconds. Nothing reads a whole file unless the
-timeline scan below is turned on.
+Measuring reads six 45 s windows from each file. Every window of the video is
+decoded at once, and the dub's as soon as the first window has found where it
+sits, so a pair at one delay -- nearly all of them -- takes about a second,
+whatever the length of the film; the audio read and the number measured are
+the same as when the windows were read one after another.
 
-### Timeline scan: cuts and frame-rate changes (off by default)
+A dub that starts after the video does (it lacks the recap, +92 s being
+common) leaves the first windows with nothing to find. When the windows that
+found it agree, or one long window says where it sits, the pair is measured
+again with every window inside the dub: seconds, not a read of both files.
 
-Turned on in Settings → *Delay measurement*, each pair's **whole runtime** is
+Only a pair that is **not one clean delay** -- a window that found nothing
+where the dub has audio, a step, a drift, a frame-rate change, a weak match
+-- is laid along its whole timeline, so its cuts come back listed. That reads
+both files end to end: around ten seconds for a fifteen-minute episode, longer
+for a film. *List the cuts* in Settings → *Delay measurement* turns it off,
+and such a pair is then reported from the windows alone.
+
+### Minor cuts: shown, then fixed
+
+Two masters of one film often differ by a second or two of black between
+scenes or at an act break. No one delay fits such a dub after the first of
+them, and nothing but silence is missing or extra. A pair whose every cut is
+2 s or less -- with no scene replaced, no frame-rate difference and nothing
+the dub could not be matched for -- is measured as **N minor cuts**:
+
+1. **Shown**: when measuring ends, a notice says how many dubs have cuts and
+   which are minor, and each row lists them with their times and sizes.
+2. **Fixed**: the dub is then cut and padded on its own frames (the lossless
+   conform below: nothing is re-encoded, each edit lands within half an audio
+   frame) and checked against the video again. The fixed copy is muxed at
+   delay 0; **Undo** goes back to the original. A dub whose codec cannot be
+   cut that way (FLAC, PCM, TrueHD, DTS) is re-rendered instead, and the row
+   says so.
+
+*Fix minor cuts* in Settings → *Delay measurement* turns the second step off:
+the cuts are still shown, with a **Fix minor cuts** button on the row and
+beside Apply. A slip of about a frame or less needs nothing done and keeps
+its delay. Anything larger is a **Different cut**: it is reported, never
+changed on its own, and can be conformed here or opened in AudioSyncMaster's
+Dub sync, which is where a dub is re-laid scene by scene.
+
+### Timeline scan: cuts and frame-rate changes in every pair (off by default)
+
+A pair the windows call one clean delay is not read end to end. Turned on in
+Settings → *Delay measurement*, **every** pair's whole runtime is
 scanned with
 AudioSyncMaster's *Dub sync* planner, run in plan-only mode with its own
 defaults, so nothing is written. The measurement samples six windows and can
@@ -177,14 +217,13 @@ through the entire video at 2 ms resolution and adds these to the row:
   in one piece. **Timeline details** shows the engine's full plan table, the
   same one AudioSyncMaster shows.
 
-With it on, a pair the six windows cannot settle on their own (a window that
-found nothing, a step, a drift, a frame-rate change, a weak match) is measured
-along its whole timeline by the engine itself, as AudioSyncMaster does, and
-that plan becomes the row's scan, so it is not scanned twice.
+A pair the six windows cannot settle on their own is already measured along
+its whole timeline by the engine itself, as AudioSyncMaster does, and that
+plan is the row's scan, so it is not scanned twice.
 
-It is off by default because it reads both files end to end, twice: minutes
-per film on a large BluRay encode, where the windows take seconds. It only
-warns: the delay written is still the measured one.
+It is off by default because it reads both files of every pair end to end:
+minutes per film on a large BluRay encode, where the windows take a second.
+It only warns: the delay written is still the measured one.
 
 ### Conforming a dub of a different cut
 
@@ -339,7 +378,7 @@ Both are build artifacts and are not committed.
 `package.json` names the AudioSyncMaster release the engine is built from:
 
 ```json
-"audiosyncEngine": { "repository": "AdkHex/AudioSyncMaster", "ref": "v2.24.0" }
+"audiosyncEngine": { "repository": "AdkHex/AudioSyncMaster", "ref": "v2.25.0" }
 ```
 
 CI checks that tag out, `fetch-engine` refuses a checkout at any other commit

@@ -130,32 +130,51 @@ jobs:
           import json, os, subprocess, sys
           engine, repo = sys.argv[1], sys.argv[2]
           fixture = lambda name: os.path.join(repo, "tests", "fixtures", name)
-          request = {
-              "command": "analyze",
-              "pairs": [{
-                  "primaryPath": fixture("offset_500ms_primary.wav"),
-                  "secondaryPath": fixture("offset_500ms_secondary.wav"),
-                  "key": "smoke", "method": "mkvbatchmux", "score": 1,
-                  "primaryTrack": 0, "secondaryTrack": 0,
-              }],
-              "windowSeconds": 8, "windowCount": 3, "maxOffsetMs": 60000, "maxWorkers": 1,
-          }
-          out = subprocess.run(
-              [engine], input=json.dumps(request) + "\n" + json.dumps({"command": "shutdown"}) + "\n",
-              capture_output=True, text=True, timeout=300,
-          )
-          delay = None
-          for line in out.stdout.splitlines():
-              try:
-                  event = json.loads(line)
-              except ValueError:
-                  continue
-              if event.get("type") == "result":
-                  delay = event.get("delayMs")
+
+          def measure(tag):
+              request = {
+                  "command": "analyze",
+                  "pairs": [{
+                      "primaryPath": fixture(f"{tag}_primary.wav"),
+                      "secondaryPath": fixture(f"{tag}_secondary.wav"),
+                      "key": "smoke", "method": "mkvbatchmux", "score": 1,
+                      "primaryTrack": 0, "secondaryTrack": 0,
+                  }],
+                  "windowSeconds": 8, "windowCount": 3, "maxOffsetMs": 60000, "maxWorkers": 1,
+                  "fast": False, "timeline": True, "findCuts": True,
+              }
+              out = subprocess.run(
+                  [engine], input=json.dumps(request) + "\n" + json.dumps({"command": "shutdown"}) + "\n",
+                  capture_output=True, text=True, timeout=300,
+              )
+              result = None
+              for line in out.stdout.splitlines():
+                  try:
+                      event = json.loads(line)
+                  except ValueError:
+                      continue
+                  if event.get("type") == "result":
+                      result = event
+              if result is None:
+                  sys.stderr.write(out.stderr)
+                  raise SystemExit(f"engine gave no result for the {tag} fixture")
+              return result
+
+          delay = measure("offset_500ms").get("delayMs")
           if delay is None or abs(delay - 500.0) > 5.0:
-              sys.stderr.write(out.stderr)
               raise SystemExit(f"engine measured {delay!r} ms for a 500 ms fixture")
           print(f"engine measured {delay:.2f} ms for a 500 ms fixture")
+
+          # A pair with a cut is laid along its timeline by the engine's
+          # aligner, a package PyInstaller has to be told to collect. Without
+          # it the build still measures a clean pair, and every cut comes back
+          # from the windows alone with nothing listed.
+          cut = measure("local_cut")
+          listed = cut.get("method") == "timeline" and cut.get("cutCount") == 1 and cut.get("isLikelyCut")
+          if not listed:
+              keep = ("method", "cutCount", "isLikelyCut", "error", "timelineError", "warnings")
+              raise SystemExit(f"engine did not list the cut in the cut fixture: { {k: cut.get(k) for k in keep} }")
+          print(f"engine listed the cut: {cut.get('largestCutMs'):.0f} ms, minor={cut.get('isMinorCuts')}")
           CHECK
 
       - name: Build installer

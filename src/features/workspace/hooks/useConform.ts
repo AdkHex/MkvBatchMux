@@ -50,11 +50,19 @@ interface UseConformInput {
   onFinished: (summary: ConformSummary) => void;
 }
 
+/** How one run differs from Preferences › Measurement. */
+export interface ConformOverride {
+  /** Cut each dub on its own frames whatever the saved mode says: what
+   *  Fix minor cuts does, since a second of black is no reason to re-encode
+   *  a track. A dub that cannot be cut that way is still re-encoded. */
+  lossless?: boolean;
+}
+
 /** What a run sends, from Preferences › Measurement, with the defaults the
  *  contract fixes: render, the dub's own codec, beside the dub. */
-export function conformOptions(measurement?: MeasurementSettings) {
+export function conformOptions(measurement?: MeasurementSettings, override: ConformOverride = {}) {
   return {
-    mode: measurement?.conformMode === "lossless" ? ("lossless" as const) : CONFORM_DEFAULTS.mode,
+    mode: override.lossless || measurement?.conformMode === "lossless" ? ("lossless" as const) : CONFORM_DEFAULTS.mode,
     codec: measurement?.conformCodec === "flac" ? ("flac" as const) : CONFORM_DEFAULTS.codec,
     outputDir: measurement?.conformOutputDir?.trim() ? measurement.conformOutputDir.trim() : null,
     maxWorkers: CONFORM_DEFAULTS.maxWorkers,
@@ -62,8 +70,8 @@ export function conformOptions(measurement?: MeasurementSettings) {
 }
 
 /** The command a conform run sends for these planned pairs. */
-export function buildConformRequest(planned: PlannedConform[], runId: string, measurement?: MeasurementSettings): ConformRequest {
-  return { runId, pairs: planned.map((entry) => entry.pair), ...conformOptions(measurement) };
+export function buildConformRequest(planned: PlannedConform[], runId: string, measurement?: MeasurementSettings, override: ConformOverride = {}): ConformRequest {
+  return { runId, pairs: planned.map((entry) => entry.pair), ...conformOptions(measurement, override) };
 }
 
 export function useConform({ videoFiles, audioFiles, onAudioFilesChange, referenceTrackByVideoId, measurement, onFinished }: UseConformInput) {
@@ -149,7 +157,7 @@ export function useConform({ videoFiles, audioFiles, onAudioFilesChange, referen
   /** Conform these files. Ends in `onFinished`, whether or not anything was
    *  sent (the summary says why not); false only while a run is going. */
   const start = useCallback(
-    async (fileIds: string[]): Promise<boolean> => {
+    async (fileIds: string[], override: ConformOverride = {}): Promise<boolean> => {
       if (runRef.current) return false;
       const { planned, skipped } = buildConformPlan({ videoFiles, files: filesRef.current, fileIds, referenceTrackByVideoId });
       const startedAt = Date.now();
@@ -174,7 +182,7 @@ export function useConform({ videoFiles, audioFiles, onAudioFilesChange, referen
       setConforming(true);
       setProgress({ processed: 0, total: planned.length, active: {} });
       try {
-        await conformDubsStart(buildConformRequest(planned, runId, measurement));
+        await conformDubsStart(buildConformRequest(planned, runId, measurement, override));
         return true;
       } catch (error) {
         finish(false, String(error));

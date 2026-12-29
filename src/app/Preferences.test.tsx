@@ -73,6 +73,8 @@ describe("Preferences › Measurement › Conforming", () => {
       maxOffsetMs: 60000,
       fullTimeline: true,
       cutCheck: true,
+      cutTimeline: true,
+      fixMinorCuts: true,
       conformMode: "lossless",
       conformCodec: "flac",
       conformOutputDir: "E:\\Conformed",

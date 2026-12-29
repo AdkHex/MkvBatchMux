@@ -70,6 +70,18 @@ export interface SyncResult {
   isMinorSlip?: boolean | null;
   /** The largest step the engine calls a slip for this video, in ms. */
   slipLimitMs?: number | null;
+  /** What separates the two files is cuts of a second or two each and nothing else (engine
+   *  MINOR_CUT_MAX_S): black between scenes that one master holds and the other does not. The
+   *  delay stops holding at the first, and cutting or padding the dub there mends the file. */
+  isMinorCuts?: boolean | null;
+  /** The largest cut the engine still calls minor, in ms. */
+  minorCutLimitMs?: number | null;
+  /** How many cuts the pair has, and the size of the largest, in ms. */
+  cutCount?: number | null;
+  largestCutMs?: number | null;
+  /** The engine searched this pair again over WIDE_SEARCH_MS itself, because its first search
+   *  placed nothing: there is nothing further out for a second pass here to find. */
+  searchedWide?: boolean | null;
   /** How many windows sit within a few ms of what the file is doing. Six of six out of a search
    *  range of seconds cannot be a coincidence, so the engine's confidence counts it. */
   agreeingWindows?: number | null;
@@ -264,8 +276,8 @@ export interface MeasureStartRequest {
   maxWorkers: number;
   /** One long window plus an end check before the survey. */
   fast: boolean;
-  /** Re-measure a pair the survey does not settle along its whole timeline: reads both files
-   *  end to end, the slowest thing the engine does. */
+  /** Re-measure a pair the survey does not settle along its whole timeline, which lists every
+   *  cut. A pair at one clean delay never reaches it; one that is not is read end to end. */
   timeline: boolean;
   /** Report a step between the windows as a cut, probing for where it is (AudioSyncMaster's Cut check).
    *  Off, the same delay comes back with a note instead. Absent: on. */
@@ -329,6 +341,11 @@ export interface MeasuredDelay {
   /** The step is a slip of about a frame or less: reported, but the delay is still filled in.
    *  Optional so records stored before it existed still load. */
   isMinorSlip?: boolean;
+  /** The pair's cuts are all minor ones (a second or two of black): shown, then mended by
+   *  cutting or padding the dub at each. With how many there are and the largest, in ms. */
+  isMinorCuts?: boolean;
+  cutCount?: number | null;
+  largestCutMs?: number | null;
   /** Each sample window, and how many sit together; optional for older stored records. */
   windows?: MeasureWindow[];
   agreeingWindows?: number | null;

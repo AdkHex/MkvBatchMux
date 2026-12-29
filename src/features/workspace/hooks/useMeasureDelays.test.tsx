@@ -74,6 +74,35 @@ describe("useMeasureDelays", () => {
     expect(await start({ windowSeconds: 45, windowCount: 12, maxOffsetMs: 60000, cutCheck: false })).toMatchObject({ windowCount: 12, findCuts: false });
   });
 
+  it("has a pair that is not one clean delay laid along its timeline, unless listing the cuts is off", async () => {
+    const start = async (measurement?: MeasurementSettings) => {
+      measureDelaysStart.mockClear();
+      const { hook } = setup([video("v1", "H:\\Shows\\E01.mkv")], [dub("a1", "H:\\Dubs\\E01.hin.mka", "v1")], measurement);
+      await waitFor(() => expect(hook.result.current.engine?.engineAvailable).toBe(true));
+      await act(() => hook.result.current.start({ force: true }));
+      return measureDelaysStart.mock.calls[0][0] as MeasureStartRequest;
+    };
+    // As AudioSyncMaster asks by default, so the two measure a pair the same way.
+    expect(await start()).toMatchObject({ timeline: true, fast: false });
+    expect(await start({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, cutTimeline: false })).toMatchObject({ timeline: false });
+    // The whole-timeline scan reads every pair, so it asks for the timeline whatever that says.
+    expect(await start({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, cutTimeline: false, fullTimeline: true })).toMatchObject({ timeline: true });
+  });
+
+  it("does not search wider a pair the engine searched that far itself, and says how the run ended", async () => {
+    const { hook } = setup([video("v1", "H:\\Shows\\E01.mkv")], [dub("a1", "H:\\Dubs\\E01.hin.mka", "v1")]);
+    await waitFor(() => expect(hook.result.current.engine?.engineAvailable).toBe(true));
+    await act(() => hook.result.current.start({ force: true }));
+    const { runId } = measureDelaysStart.mock.calls[0][0] as MeasureStartRequest;
+    await act(async () => {
+      handlers.result({ runId, key: "a1", result: { videoFile: "E01.mkv", audioFile: "E01.hin.mka", delayMs: null, delayAtStartMs: null, confidence: 0, error: "The dub does not match", searchedWide: true } });
+      await handlers.done({ runId, cancelled: false, error: null });
+    });
+    expect(measureDelaysStart).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.isMeasuring).toBe(false);
+    expect(hook.result.current.lastEnd.current).toEqual({ cancelled: false, failed: false });
+  });
+
   it("answers an audio file that is the video itself without asking the engine", async () => {
     const remux = "H:\\Films\\Some.Like.It.Hot.2160p.mkv";
     const { hook, files } = setup([video("v1", remux)], [dub("a1", remux, "v1")]);

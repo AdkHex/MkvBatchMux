@@ -26,8 +26,10 @@ describe("measurement limits", () => {
     // Where AudioSyncMaster stops: a count it cannot be set to measures other places in the film.
     expect(clampWindowCount(20)).toBe(12);
     expect(clampWindowCount("abc")).toBe(6);
-    expect(clampMeasurement({ windowCount: 6, windowSeconds: 1000, maxOffsetMs: 900_000 })).toEqual({ windowCount: 6, windowSeconds: 600, maxOffsetMs: 600_000, fullTimeline: false, cutCheck: true });
+    expect(clampMeasurement({ windowCount: 6, windowSeconds: 1000, maxOffsetMs: 900_000 })).toEqual({ windowCount: 6, windowSeconds: 600, maxOffsetMs: 600_000, fullTimeline: false, cutCheck: true, cutTimeline: true, fixMinorCuts: true });
     expect(clampMeasurement({ windowCount: 6, windowSeconds: 45, maxOffsetMs: 60_000, cutCheck: false }).cutCheck).toBe(false);
+    // Listing the cuts and fixing the minor ones are on until turned off.
+    expect(clampMeasurement({ windowCount: 6, windowSeconds: 45, maxOffsetMs: 60_000, cutTimeline: false, fixMinorCuts: false })).toMatchObject({ cutTimeline: false, fixMinorCuts: false });
   });
 
   it("notices a difference from AudioSyncMaster's defaults", () => {

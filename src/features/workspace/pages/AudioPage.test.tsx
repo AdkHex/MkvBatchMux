@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, cleanup, within, fireEvent, act, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import type { ExternalFile, MeasuredDelay, VideoFile } from "@/shared/types";
+import type { ExternalFile, MeasuredDelay, MeasurementSettings, VideoFile } from "@/shared/types";
 import type { ConformRequest, ConformResultEvent } from "@/shared/types/engineFeatures";
 import { ShellContext, type PageCommands, type Shell } from "@/app/shell";
 import { useTabState, type TrackConfig } from "@/features/workspace/store/useTabState";
@@ -23,9 +23,14 @@ vi.mock("@/shared/lib/backend", () => {
 });
 
 // The engine is not under test: only whether a run is going, and whether it is there.
-const measuring: { isMeasuring: boolean; engine: { engineAvailable: boolean; ffmpegAvailable: boolean; message: null } | null } = { isMeasuring: false, engine: null };
+const measuring = vi.hoisted(() => ({
+  isMeasuring: false,
+  engine: null as { engineAvailable: boolean; ffmpegAvailable: boolean; message: null } | null,
+  start: vi.fn(async (_options?: unknown) => undefined),
+  lastEnd: { current: { cancelled: false, failed: false } },
+}));
 vi.mock("@/features/workspace/hooks/useMeasureDelays", () => ({
-  useMeasureDelays: () => ({ engine: measuring.engine, isMeasuring: measuring.isMeasuring, progress: null, start: vi.fn(), cancel: vi.fn() }),
+  useMeasureDelays: () => ({ engine: measuring.engine, isMeasuring: measuring.isMeasuring, progress: null, start: measuring.start, cancel: vi.fn(), lastEnd: measuring.lastEnd }),
 }));
 
 // Conform's command and events, held so a test can answer as the engine would.
@@ -97,13 +102,13 @@ const shell: Shell = {
 const EMPTY: ExternalFile[] = [];
 
 /** The page as Index holds it: one list of files per slot, the showing slot's passed in. */
-function Harness({ initial, videos }: { initial: Record<string, ExternalFile[]>; videos: VideoFile[] }) {
+function Harness({ initial, videos, measurement }: { initial: Record<string, ExternalFile[]>; videos: VideoFile[]; measurement?: MeasurementSettings }) {
   const active = useTabState((state) => state.activeAudioTrack);
   const [byTrack, setByTrack] = useState(initial);
   filesByTrack = byTrack;
   return (
     <ShellContext.Provider value={shell}>
-      <AudioPage hidden={false} audioFiles={byTrack[active] ?? EMPTY} videoFiles={videos} onAudioFilesChange={(files) => setByTrack((prev) => ({ ...prev, [active]: files }))} />
+      <AudioPage hidden={false} audioFiles={byTrack[active] ?? EMPTY} videoFiles={videos} measurement={measurement} onAudioFilesChange={(files) => setByTrack((prev) => ({ ...prev, [active]: files }))} />
     </ShellContext.Provider>
   );
 }
@@ -122,6 +127,9 @@ beforeEach(() => {
   filesByTrack = {};
   measuring.isMeasuring = false;
   measuring.engine = null;
+  measuring.start.mockReset();
+  measuring.lastEnd.current = { cancelled: false, failed: false };
+  vi.mocked(shell.log).mockClear();
   conformMock.start.mockClear();
   vi.mocked(shell.releaseEngine).mockClear();
   shell.enginePage = null;
@@ -364,6 +372,85 @@ describe("AudioPage", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Undo: mux the original" }));
       expect(filesByTrack["1"][1].conformed).toBeUndefined();
       expect(filesByTrack["1"][1].measuredDelay).toEqual(measured());
+    });
+
+    describe("minor cuts", () => {
+      const e03: VideoFile = { ...video(3), tracks: [{ id: "0", type: "video" }, { id: "1", type: "audio", language: "kor" }] };
+      const minorCuts = (extra: Partial<MeasuredDelay> = {}) => measured({ isMinorCuts: true, cutCount: 2, largestCutMs: 500, cutMagnitudeMs: -500, ...extra });
+      const scene = (extra: Partial<MeasuredDelay> = {}) =>
+        dub("b", { matchedVideoId: "v3", tracks: [{ id: "0", type: "audio", codec: "E-AC3" }], includedTrackIds: [0], measuredDelay: measured({ videoPath: e03.path, ...extra }) });
+
+      /** A measuring run from start to end, as the hook reports it. */
+      const measure = async (view: ReturnType<typeof render>, ui: () => JSX.Element) => {
+        measuring.start.mockImplementation(async () => {
+          measuring.isMeasuring = true;
+        });
+        await act(async () => commands!.start!());
+        view.rerender(ui());
+        measuring.isMeasuring = false;
+        view.rerender(ui());
+      };
+
+      it("shows them as minor cuts and fixes them on the dub's own frames, whatever mode is saved", async () => {
+        slots(["1"]);
+        measuring.engine = { engineAvailable: true, ffmpegAvailable: true, message: null };
+        render(<Harness initial={{ "1": [dub("x", { matchedVideoId: "v1" }), cut({ measuredDelay: minorCuts() })] }} videos={[video(1), e02]} measurement={{ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, conformMode: "render" }} />);
+        expect(within(screen.getByRole("row", { name: "a.mka" })).getByText("2 minor cuts")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /^Conform \d/ })).toBeNull();
+
+        fireEvent.click(screen.getByRole("button", { name: "Fix minor cuts in 1 dub" }));
+        await waitFor(() => expect(conformMock.start).toHaveBeenCalledTimes(1));
+        expect(conformMock.start.mock.calls[0][0] as ConformRequest).toMatchObject({ mode: "lossless", pairs: [{ key: "a" }] });
+      });
+
+      it("after measuring, says the cuts and then fixes the minor ones by itself; a different cut is only said", async () => {
+        slots(["1"]);
+        measuring.engine = { engineAvailable: true, ffmpegAvailable: true, message: null };
+        const now = new Date().toISOString();
+        const files = [dub("x", { matchedVideoId: "v1" }), cut({ measuredDelay: minorCuts({ measuredAt: now }) }), scene({ measuredAt: now })];
+        const ui = () => <Harness initial={{ "1": files }} videos={[video(1), e02, e03]} />;
+        const view = render(ui());
+        await measure(view, ui);
+
+        await waitFor(() => expect(conformMock.start).toHaveBeenCalledTimes(1));
+        const request = conformMock.start.mock.calls[0][0] as ConformRequest;
+        expect(request.mode).toBe("lossless");
+        expect(request.pairs.map((pair) => pair.key)).toEqual(["a"]);
+        // Said before anything is done to a file.
+        const said = vi.mocked(shell.log).mock.calls.map(([line]) => line).find((line) => line.startsWith("Cuts: "));
+        expect(said).toBe(
+          "Cuts: 1 with minor cuts, a second or two of black each: fixing it now, on its own frames; 1 is a different cut of the film: no one delay fits, so none was filled in. See the row, then Conform it here or open the pair in AudioSyncMaster's Dub sync",
+        );
+        expect(vi.mocked(shell.log).mock.calls.map(([line]) => line)).toContain("Fixing minor cuts in 1 dub, cut on their own frames");
+
+        // Fixed, the row is muxed as its new track; the different cut still waits to be conformed.
+        act(() => conformMock.handlers.result(result(request.runId, { mode: "lossless" })));
+        act(() => conformMock.handlers.done({ runId: request.runId, cancelled: false, error: null }));
+        expect(within(screen.getByRole("row", { name: "a.mka" })).getByText("Conformed")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Conform 1 dub" })).toBeEnabled();
+      });
+
+      it("only says them when fixing is turned off, or the run was stopped", async () => {
+        slots(["1"]);
+        measuring.engine = { engineAvailable: true, ffmpegAvailable: true, message: null };
+        const now = new Date().toISOString();
+        const files = [dub("x", { matchedVideoId: "v1" }), cut({ measuredDelay: minorCuts({ measuredAt: now }) })];
+        const off = () => <Harness initial={{ "1": files }} videos={[video(1), e02]} measurement={{ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, fixMinorCuts: false }} />;
+        const view = render(off());
+        await measure(view, off);
+        expect(vi.mocked(shell.log).mock.calls.map(([line]) => line)).toContain("Cuts: 1 with minor cuts, a second or two of black each: Fix minor cuts mends them");
+        expect(conformMock.start).not.toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Fix minor cuts in 1 dub" })).toBeEnabled();
+        view.unmount();
+
+        vi.mocked(shell.log).mockClear();
+        const on = () => <Harness initial={{ "1": files }} videos={[video(1), e02]} />;
+        const stopped = render(on());
+        measuring.lastEnd.current = { cancelled: true, failed: false };
+        await measure(stopped, on);
+        expect(conformMock.start).not.toHaveBeenCalled();
+        expect(vi.mocked(shell.log).mock.calls.map(([line]) => line).some((line) => line.startsWith("Cuts: "))).toBe(false);
+      });
     });
 
     it("names what holds the engine instead of offering to run", () => {

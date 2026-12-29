@@ -47,6 +47,38 @@ describe("measureStatus", () => {
     expect(measureStatus(m({ confidence: 0.43 }), { pending: false }).text).toBe("Weak match");
   });
 
+  it("says minor cuts by how many, and a scene as a different cut", () => {
+    const minor = m({ isLikelyCut: true, isMinorCuts: true, cutCount: 2, largestCutMs: 1000, cutPositionS: 612 });
+    expect(measureStatus(minor, { pending: false })).toEqual({ s: "warn", text: "2 minor cuts" });
+    expect(measureStatus(m({ isLikelyCut: true, isMinorCuts: true, cutCount: 1, largestCutMs: 500 }), { pending: false }).text).toBe("Minor cut");
+    const finding = measureFindings(minor)[0];
+    expect(finding.line).toBe("2 small cuts, the largest 1.00 s, the first at 0:10:12.000. Fix minor cuts mends them.");
+    expect(finding.fix).toContain("without re-encoding");
+    // Still held back: one delay is right only up to the first cut.
+    expect(isWithheld(minor)).toBe(true);
+    expect(measureFindings(minor).some((f) => f.word === "Different cut")).toBe(false);
+    expect(measureStatus(m({ isLikelyCut: true, cutPositionS: 612, cutMagnitudeMs: -42000 }), { pending: false }).text).toBe("Different cut");
+  });
+
+  it("lists minor cuts from the timeline as minor cuts, with where each is", () => {
+    const edit = (index: number, videoS: number, sizeMs: number) => ({
+      index, kind: "missing" as const, severity: "minor" as const, videoS, videoEndS: videoS + sizeMs / 1000, dubS: videoS, dubEndS: videoS, jumpMs: -sizeMs, sizeMs,
+      missingS: sizeMs / 1000, extraS: 0, frames: 12, uncertaintyS: 0.01, offsetBeforeMs: 0, offsetAfterMs: -sizeMs, shortestStretchS: 300, check: false,
+      description: `${index}: the dub is missing ${sizeMs / 1000} s of the video`,
+    });
+    const scan = {
+      scannedAt: "", error: null, startOffsetMs: -1312, unverified: [], tailS: 0, videoFps: 23.976, dubRate: 23.976, speed: 1, rateConfirmed: true, dubUsedShare: 0.99, videoDurationS: 2600, description: null,
+      cuts: [{ atS: 612, jumpMs: -500, missingS: 0.5, uncertaintyS: 0.01, offsetAfterMs: -1812 }, { atS: 1300, jumpMs: -500, missingS: 0.5, uncertaintyS: 0.01, offsetAfterMs: -2312 }],
+      edits: [edit(1, 612, 500), edit(2, 1300, 500)],
+    };
+    const findings = measureFindings(m({ isLikelyCut: true, isMinorCuts: true, cutCount: 2, largestCutMs: 500, method: "timeline", timeline: scan }));
+    expect(findings[0].word).toBe("2 minor cuts");
+    expect(findings[0].list).toEqual(["1: the dub is missing 0.5 s of the video", "2: the dub is missing 0.5 s of the video"]);
+    // The same edits without the engine calling them minor are a different cut's.
+    expect(measureFindings(m({ isLikelyCut: true, method: "timeline", timeline: scan }))[0].word).toBe("2 edits");
+    expect(measureOutcome([file(m({ isLikelyCut: true, isMinorCuts: true, cutCount: 2, largestCutMs: 500, method: "timeline", timeline: scan }))]).parts).toEqual(["0 measured", "1 with minor cuts"]);
+  });
+
   it("calls a delay over five minutes implausible, not a cut", () => {
     expect(measureStatus(m({ engineDelayMs: 400_000, isLikelyCut: true }), { pending: false }).text).toBe("Implausible");
   });

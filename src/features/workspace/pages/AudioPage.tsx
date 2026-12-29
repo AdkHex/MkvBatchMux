@@ -29,13 +29,13 @@ import { runName, timeLeftText, tookText } from "@/app/history";
 import { useShell, usePageCommands, useStatus } from "@/app/shell";
 import { ImportTrackEditDialog, type ImportTrackOverride } from "@/features/workspace/components/ImportTrackEditDialog";
 import { useAudioMatch, type AudioMatchSummary } from "@/features/workspace/hooks/useAudioMatch";
-import { useConform, type ConformSummary } from "@/features/workspace/hooks/useConform";
+import { useConform, type ConformOverride, type ConformSummary } from "@/features/workspace/hooks/useConform";
 import { useMeasureDelays } from "@/features/workspace/hooks/useMeasureDelays";
 import { usePairing } from "@/features/workspace/hooks/usePairing";
 import { acceptWithheldMeasurement, applyAllPendingDelays, applyMeasuredDelay, hasPendingDelay, markDelayAsManual, pendingDelayCount } from "@/features/workspace/lib/applyMeasurement";
 import { audioFpsFor, formatAudioFps, needsRateChange } from "@/features/workspace/lib/audioFps";
 import { engineHolder } from "@/features/workspace/lib/engineHolder";
-import { canConform, conformBlocker, conformedFor, conformedHow, conformedStatus, conformRefusal, measuredAsDifferentCut, offersConform, undoConform } from "@/features/workspace/lib/conform";
+import { canConform, conformBlocker, conformedFor, conformedHow, conformedStatus, conformRefusal, measuredAsDifferentCut, measuredAsMinorCuts, measuredAsSlip, offersConform, offersMinorFix, undoConform } from "@/features/workspace/lib/conform";
 import { isMeasuredAgainstAnother, measureFindings, measureOutcome, measureStatus, measurementsOf } from "@/features/workspace/lib/measureVerdict";
 import { DEFAULT_REFERENCE_TRACK, measuresEachTrack, plannedReferenceTrack, referenceForEveryVideo, sharedReferenceIndex } from "@/features/workspace/lib/measurePairs";
 import { frameOffset } from "@/features/workspace/lib/delayConversion";
@@ -185,7 +185,7 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
   /** The video a file is paired with now, as measuring and the mux resolve it. */
   const videoOf = useCallback((file: ExternalFile | undefined): VideoFile | undefined => (file?.matchedVideoId ? videoFiles.find((video) => video.id === file.matchedVideoId) : undefined), [videoFiles]);
 
-  const { engine: audiosyncEngine, isMeasuring, progress: measureProgress, start: startMeasuring, cancel: cancelMeasuring } = useMeasureDelays({
+  const { engine: audiosyncEngine, isMeasuring, progress: measureProgress, start: startMeasuring, cancel: cancelMeasuring, lastEnd: measureEnd } = useMeasureDelays({
     videoFiles,
     audioFiles,
     onAudioFilesChange,
@@ -322,17 +322,17 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
   );
 
   /** Conform these dubs onto their videos' cuts (Preferences › Measurement
-   *  says how). */
+   *  says how; Fix minor cuts always cuts each on its own frames). */
   const beginConform = useCallback(
-    async (fileIds: string[]) => {
+    async (fileIds: string[], override: ConformOverride = {}) => {
       if (fileIds.length === 0 || isMeasuringRef.current || matchingRef.current || conformingRef.current) return;
       if (!shell.claimEngine("audio")) {
         toast({ title: engineHolder(shell.enginePage) ?? "The engine is busy", description: "Conform once it is done, or stop it first." });
         return;
       }
-      const lossless = measurement?.conformMode === "lossless";
-      shell.log(`Conforming ${fileIds.length} dub${fileIds.length === 1 ? "" : "s"} to ${fileIds.length === 1 ? "its video's" : "their videos'"} cut, ${lossless ? "cut on their own frames" : `re-encoded to the sample${measurement?.conformCodec === "flac" ? " as FLAC" : ""}`}`);
-      await startConform(fileIds);
+      const lossless = override.lossless || measurement?.conformMode === "lossless";
+      shell.log(`${override.lossless ? "Fixing minor cuts in" : "Conforming"} ${fileIds.length} dub${fileIds.length === 1 ? "" : "s"}${override.lossless ? "" : ` to ${fileIds.length === 1 ? "its video's" : "their videos'"} cut`}, ${lossless ? "cut on their own frames" : `re-encoded to the sample${measurement?.conformCodec === "flac" ? " as FLAC" : ""}`}`);
+      await startConform(fileIds, override);
     },
     [shell, startConform, measurement?.conformMode, measurement?.conformCodec],
   );
@@ -373,7 +373,38 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
         return { name: file.name, tone: status.s, text: status.text };
       }),
     });
-  }, [isMeasuring, shell, currentReferenceFor, videoOf]);
+
+    // Cuts are said first, then the minor ones are mended: a second or two
+    // of black each is cut out of the dub or padded into it, and the mux
+    // takes the result. A different cut of the film is only said.
+    if (measureEnd.current.cancelled || measureEnd.current.failed) return;
+    const cutFiles = files.filter((file) => measuredAsDifferentCut(file) && !measuredAsSlip(file) && !conformedFor(file, videoOf(file)));
+    if (cutFiles.length === 0) return;
+    const minor = cutFiles.filter(measuredAsMinorCuts);
+    const major = cutFiles.length - minor.length;
+    const fixIds = (measurement?.fixMinorCuts ?? true) ? minor.filter((file) => offersMinorFix(file, videoOf(file))).map((file) => file.id) : [];
+    const parts = [
+      minor.length
+        ? `${minor.length} with minor cuts, a second or two of black each: ${
+            fixIds.length === minor.length
+              ? `fixing ${minor.length === 1 ? "it" : "them"} now, on ${minor.length === 1 ? "its" : "their"} own frames`
+              : fixIds.length > 0
+                ? `fixing ${fixIds.length} now; the ${minor.length - fixIds.length === 1 ? "other says" : "others say"} why not on ${minor.length - fixIds.length === 1 ? "its row" : "their rows"}`
+                : (measurement?.fixMinorCuts ?? true)
+                  ? `${minor.length === 1 ? "its row says" : "their rows say"} why ${minor.length === 1 ? "it" : "they"} can't be fixed as ${minor.length === 1 ? "it is" : "they are"}`
+                  : "Fix minor cuts mends them"
+          }`
+        : null,
+      major ? `${major} ${major === 1 ? "is a different cut" : "are different cuts"} of the film: no one delay fits, so none was filled in. See the row, then Conform it here or open the pair in AudioSyncMaster's Dub sync` : null,
+    ].filter(Boolean);
+    shell.log(`Cuts: ${parts.join("; ")}`);
+    toast({
+      title: `${cutFiles.length} ${cutFiles.length === 1 ? "dub has" : "dubs have"} cuts`,
+      description: `${parts.join(". ")}.`,
+      variant: major ? "destructive" : undefined,
+    });
+    if (fixIds.length > 0) void beginConform(fixIds, { lossless: true });
+  }, [isMeasuring, shell, currentReferenceFor, videoOf, measureEnd, measurement?.fixMinorCuts, beginConform]);
 
   // ---------------------------------------------------------- measurement
 
@@ -403,6 +434,11 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
   const pendingCount = useMemo(() => audioFiles.reduce((count, file) => count + (appliable(file) ? pendingDelayCount(file) : 0), 0), [audioFiles, appliable]);
   /** The rows "Conform N dubs" takes: different cuts, measured against their own video, one audio track each. */
   const conformIds = useMemo(() => realFiles(audioFiles).filter((file) => offersConform(file, videoOf(file))).map((file) => file.id), [audioFiles, videoOf]);
+  /** Every one of them is minor cuts alone: the button fixes them, on their own frames. */
+  const conformAllMinor = useMemo(
+    () => conformIds.length > 0 && realFiles(audioFiles).filter((file) => conformIds.includes(file.id)).every((file) => offersMinorFix(file, videoOf(file))),
+    [audioFiles, conformIds, videoOf],
+  );
   /** Different cuts that can't be conformed as they are (several dubs, or
    *  subtitles that would drop out of the mux), each with why. */
   const conformHeld = useMemo(
@@ -1328,6 +1364,7 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
     }
     const blocker = conformBlocker(file, video);
     const cut = measuredAsDifferentCut(file);
+    const minor = cut && measuredAsMinorCuts(file);
     if (!cut && !canConform(file, video) && !failure) return null;
     return (
       <>
@@ -1343,11 +1380,13 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
             ? blocker
             : isMeasuredAgainstAnother(file, video)
               ? "Measure this row again against its video before conforming it."
-              : `Lays the dub onto ${video?.name ?? "the video"}'s cut from the engine's plan, as a new file beside it: ${measurement?.conformMode === "lossless" ? "cut on its own frames, not re-encoded" : "re-encoded to the sample"}. The original stays as it is, and Undo goes back to it.`}
+              : minor
+                ? `Cuts or pads the dub at each minor cut so it follows ${video?.name ?? "the video"} end to end, as a new file beside it: on its own frames, not re-encoded, where its codec can be cut that way. The original stays as it is, and Undo goes back to it.`
+                : `Lays the dub onto ${video?.name ?? "the video"}'s cut from the engine's plan, as a new file beside it: ${measurement?.conformMode === "lossless" ? "cut on its own frames, not re-encoded" : "re-encoded to the sample"}. The original stays as it is, and Undo goes back to it.`}
         </div>
         {canConform(file, video) && (
           <Links>
-            <L icon={<CutRegular />} onClick={() => void beginConform([file.id])} disabled={!canRun}>{cut ? "Conform to this cut" : "Conform anyway"}</L>
+            <L icon={<CutRegular />} onClick={() => void beginConform([file.id], minor ? { lossless: true } : {})} disabled={!canRun}>{minor ? "Fix minor cuts" : cut ? "Conform to this cut" : "Conform anyway"}</L>
           </Links>
         )}
       </>
@@ -1421,7 +1460,11 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
                   engineBusy
                     ? heldBy
                     : [
-                        conformIds.length > 0 ? "Lay each dub measured as a different cut onto its video's cut, as a new file beside it." : null,
+                        conformIds.length > 0
+                          ? conformAllMinor
+                            ? "Cut or pad each dub at its minor cuts, on its own frames, as a new file beside it. The mux takes that file."
+                            : "Lay each dub measured as a different cut onto its video's cut, as a new file beside it."
+                          : null,
                         conformHeld.size > 0
                           ? `${conformHeld.size} ${conformHeld.size === 1 ? "different cut can't" : "different cuts can't"} be conformed as ${conformHeld.size === 1 ? "it is" : "they are"}: ${[...conformHeld.values()][0]}`
                           : null,
@@ -1430,10 +1473,12 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
                         .join(" ")
                 }
                 disabled={!measurementAvailable || engineBusy || conformIds.length === 0}
-                onClick={() => void beginConform(conformIds)}
+                onClick={() => void beginConform(conformIds, conformAllMinor ? { lossless: true } : {})}
               >
                 {conformIds.length > 0
-                  ? `Conform ${conformIds.length} ${conformIds.length === 1 ? "dub" : "dubs"}`
+                  ? conformAllMinor
+                    ? `Fix minor cuts in ${conformIds.length} ${conformIds.length === 1 ? "dub" : "dubs"}`
+                    : `Conform ${conformIds.length} ${conformIds.length === 1 ? "dub" : "dubs"}`
                   : `Can't conform ${conformHeld.size} ${conformHeld.size === 1 ? "dub" : "dubs"}`}
               </Btn>
             )}

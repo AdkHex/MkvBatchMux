@@ -175,6 +175,11 @@ describe("needsWiderSearch", () => {
     expect(needsWiderSearch(makeResult({ delayMs: 1200, isLikelyCut: true }))).toBe(false);
     expect(needsWiderSearch(makeResult({ delayMs: 400000 }))).toBe(false);
   });
+
+  it("does not search again a pair the engine already searched that far itself", () => {
+    expect(needsWiderSearch(makeResult({ delayMs: null, confidence: 0, error: "The dub does not match", searchedWide: true }))).toBe(false);
+    expect(needsWiderSearch(makeResult({ delayMs: 12000, confidence: 0.45, searchedWide: true }))).toBe(false);
+  });
 });
 
 describe("confidenceLevel", () => {

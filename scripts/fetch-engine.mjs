@@ -338,8 +338,10 @@ const distDir = path.join(repo, "build", "mkvbatchmux-engine");
 // (audiosync/subs/tasks.py), which PyInstaller cannot follow, so the whole
 // package is collected -- and the scripts its engine packs run with their own
 // Python travel as data. Without them every subtitle sync in the installed app
-// failed with "No module named 'audiosync.subs.sync'". The dub-sync planner is
-// a package of parts collected the same way.
+// failed with "No module named 'audiosync.subs.sync'". The dub-sync planner and
+// the aligner that lays a dub along the film (audiosync.align, which measuring
+// a delay uses for any pair that is not one clean delay) are packages of parts
+// collected the same way.
 const subsWorkers = path.join(repo, "audiosync", "subs", "workers");
 const result = spawnSync(
   python,
@@ -376,7 +378,7 @@ const result = spawnSync(
     ].flatMap((module) => ["--hidden-import", module]),
     "--add-data",
     `${path.join(repo, "audiosync", "voiceworker.py")}${path.delimiter}audiosync`,
-    ...["audiosync.dubplan", "audiosync.subs"].flatMap((pkg) =>
+    ...["audiosync.dubplan", "audiosync.align", "audiosync.subs"].flatMap((pkg) =>
       fs.existsSync(path.join(repo, ...pkg.split("."))) ? ["--collect-submodules", pkg] : [],
     ),
     ...(fs.existsSync(subsWorkers) ? ["--add-data", `${subsWorkers}${path.delimiter}audiosync/subs/workers`] : []),

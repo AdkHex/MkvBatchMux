@@ -58,6 +58,26 @@ function editsWord(edits: TimelineEdit[]): string {
   return parts.join(" · ");
 }
 
+/** The word a row with minor cuts shows: "Minor cut", "3 minor cuts". */
+export const minorCutsWord = (count: number) => (count === 1 ? "Minor cut" : `${count} minor cuts`);
+
+/** Cuts of a second or two each and nothing else: shown, then mended. `places`
+ *  lists them when the timeline did; `firstAtS` is where the first one is. */
+function minorCutsFinding(m: MeasuredDelay, places: string[] | null, firstAtS: number | null, opening: string | null): Finding {
+  const count = Math.max(1, m.cutCount ?? places?.length ?? 1);
+  const largest = m.largestCutMs != null ? `${(m.largestCutMs / 1000).toFixed(2)} s` : null;
+  const at = firstAtS !== null ? formatClock(firstAtS) : null;
+  const sized = largest ? (count === 1 ? ` of ${largest}` : `, the largest ${largest}`) : "";
+  return {
+    tone: "warn",
+    word: minorCutsWord(count),
+    line: `${count === 1 ? "One small cut" : `${count} small cuts`}${sized}${at ? `, ${count === 1 ? "" : "the first "}at ${at}` : ""}. Fix minor cuts mends ${count === 1 ? "it" : "them"}.`,
+    cause: `The dub follows the video except for ${count === 1 ? "one small cut" : `${count} small cuts`}${sized}: a second or two of black between scenes, or at an act break, that one master holds and the other does not.${opening ? ` It starts at ${opening}${places ? ", then:" : "."}` : ""} One delay lines up only the part before ${at ?? "the first cut"}, so it was not filled in.`,
+    ...(places ? { list: places } : {}),
+    fix: "Fix minor cuts cuts or pads the dub at each one on its own frames, without re-encoding where its codec allows, as a new file beside it, and checks the result against the video; the mux then takes that file. It runs by itself after measuring unless turned off in Preferences › Measurement.",
+  };
+}
+
 const comparable = (path: string) => path.replace(/\\/g, "/").toLowerCase();
 const baseOf = (path: string) => comparable(path).replace(/^.*\//, "");
 
@@ -136,7 +156,8 @@ export function measureFindings(m: MeasuredDelay, currentReferenceTrack?: number
         fix: `Nothing is needed for ordinary watching. To check, play a dialogue scene just after ${cutAt !== null ? formatClock(cutAt) : "the slip"}; the delay there differs by ${size}.`,
       });
     }
-    if (!implausible && blockingCut && !scannedForCuts) {
+    if (!implausible && blockingCut && !scannedForCuts && m.isMinorCuts) out.push(minorCutsFinding(m, null, m.cutPositionS ?? null, null));
+    if (!implausible && blockingCut && !scannedForCuts && !m.isMinorCuts) {
       const cutAt = m.cutPositionS ?? null;
       out.push({
         tone: "warn",
@@ -236,7 +257,8 @@ function timelineFindings(m: MeasuredDelay): Finding[] {
   if (editCount > 0) {
     const lines = edits ? edits.slice(0, LISTED_CUTS).map((edit) => `${edit.check ? "(check) " : ""}${edit.description}`) : scan.cuts.slice(0, LISTED_CUTS).map(describeCut);
     if (editCount > LISTED_CUTS) lines.push(`…and ${editCount - LISTED_CUTS} more (see Timeline details).`);
-    out.push({
+    if (m.isMinorCuts) out.push(minorCutsFinding(m, lines, firstAtS, opening));
+    else out.push({
       tone: "warn",
       word: edits ? editsWord(edits) : `${editCount} ${editCount === 1 ? "cut" : "cuts"}`,
       line: `The dub stops following the video ${editCount === 1 ? "once" : `${editCount} times`}, first at ${formatClock(firstAtS)}.`,
@@ -346,7 +368,7 @@ export function measureOutcome(
     if (!top) clean += 1;
     else if (top.tone === "bad") failed += 1;
     else {
-      const word = /→|^FPS|^Frame rate/.test(top.word) ? "frame rate" : /edit|cut/.test(top.word) && top.word !== "Different cut" ? "with cuts" : top.word.toLowerCase();
+      const word = /→|^FPS|^Frame rate/.test(top.word) ? "frame rate" : /minor cut/i.test(top.word) ? "with minor cuts" : /edit|cut/.test(top.word) && top.word !== "Different cut" ? "with cuts" : top.word.toLowerCase();
       counts.set(word, (counts.get(word) ?? 0) + 1);
     }
   }

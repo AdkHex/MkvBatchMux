@@ -26,6 +26,8 @@ export function clampMeasurement(measurement: MeasurementSettings): MeasurementS
     maxOffsetMs: clampMaxOffsetSeconds(measurement.maxOffsetMs / 1000) * 1000,
     fullTimeline: measurement.fullTimeline ?? false,
     cutCheck: measurement.cutCheck ?? true,
+    cutTimeline: measurement.cutTimeline ?? true,
+    fixMinorCuts: measurement.fixMinorCuts ?? true,
   };
 }
 

@@ -357,10 +357,16 @@ function MeasurementTab({ measurement, onChange }: { measurement: MeasurementSet
       )}
       <div className="group-h">Checks</div>
       <div className="group">
-        <Row h="Cut check" d="Calls a jump in the offset a different cut and holds its delay back. Off, as AudioSyncMaster is by default, the delay before the jump is filled in with a note.">
+        <Row h="Cut check" d="Calls a jump in the offset a cut and holds its delay back, as AudioSyncMaster does. Off, the delay before the jump is filled in with a note.">
           <Toggle name="Cut check" on={measurement.cutCheck ?? true} onChange={(cutCheck) => set({ cutCheck })} />
         </Row>
-        <Row h="Whole-timeline scan" d="Finds every cut and frame-rate change. Reads both files end to end: minutes per film.">
+        <Row h="List the cuts" d="A pair that is not one clean delay is laid along its whole timeline, so every cut is listed with where it is and how big. A clean pair is never read end to end.">
+          <Toggle name="List the cuts" on={measurement.cutTimeline ?? true} onChange={(cutTimeline) => set({ cutTimeline })} />
+        </Row>
+        <Row h="Fix minor cuts" d="After measuring, a dub whose only difference is cuts of a second or two (black between scenes) is cut or padded at each, on its own frames, and the mux takes that file. Bigger cuts are only reported.">
+          <Toggle name="Fix minor cuts" on={measurement.fixMinorCuts ?? true} onChange={(fixMinorCuts) => set({ fixMinorCuts })} />
+        </Row>
+        <Row h="Whole-timeline scan" d="Reads every pair end to end, clean ones too, for cuts and frame-rate changes: minutes per film.">
           <Toggle name="Whole-timeline scan" on={measurement.fullTimeline ?? false} onChange={(fullTimeline) => set({ fullTimeline })} />
         </Row>
       </div>
