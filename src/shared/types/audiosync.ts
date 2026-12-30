@@ -100,10 +100,12 @@ export interface SyncResult {
   primaryCodec?: string | null;
   secondaryCodec?: string | null;
   rateDiagnosis?: RateDiagnosis | null;
-  /** "survey": the sample windows alone, for a pair that is one offset throughout. "timeline": the
-   *  dub laid along the whole video, because the survey saw a cut, drift, speed change or weak match. */
+  /** "survey": the sample windows, and for a pair that is not one offset throughout a few short
+   *  reads more that place its cuts. "timeline": the dub laid along the whole video, which only
+   *  the whole-timeline scan asks for. */
   method?: "survey" | "timeline" | null;
-  /** Every place the dub departs from the video, from the timeline route; empty for a survey. */
+  /** Every place the dub departs from the video. A survey places each to within some seconds
+   *  (`uncertaintyS`), the timeline route exactly. */
   edits?: TimelineEdit[] | null;
   gaps?: TimelineGap[] | null;
   /** Things to check before trusting the delay: a damaged file, a weak survey, the same file twice. */
@@ -341,8 +343,8 @@ export interface MeasuredDelay {
   /** The step is a slip of about a frame or less: reported, but the delay is still filled in.
    *  Optional so records stored before it existed still load. */
   isMinorSlip?: boolean;
-  /** The pair's cuts are all minor ones (a second or two of black): shown, then mended by
-   *  cutting or padding the dub at each. With how many there are and the largest, in ms. */
+  /** The pair's cuts are all minor ones (a second or two of black), which Fix minor cuts mends
+   *  by cutting or padding the dub at each. With how many there are and the largest, in ms. */
   isMinorCuts?: boolean;
   cutCount?: number | null;
   largestCutMs?: number | null;
@@ -358,6 +360,8 @@ export interface MeasuredDelay {
   cutPositionS?: number | null;
   cutUncertaintyS?: number | null;
   cutMagnitudeMs?: number | null;
+  /** Every cut the sample windows found, one sentence each. A timeline scan has its own list. */
+  cuts?: string[];
   /** The full-timeline scan that followed this measurement, when one ran. */
   timeline?: TimelineScan;
   /** How the engine reached the delay; optional so older stored records still load. */

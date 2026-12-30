@@ -113,8 +113,10 @@ describe("against a real engine measurement", () => {
 });
 
 describe("isAutoFillable", () => {
-  it("refuses to auto-fill a likely-cut result", () => {
-    // Different material: no single offset aligns the two files.
+  it("fills in the delay before a cut whose place is known, and none where the offset never settles", () => {
+    expect(isAutoFillable(makeResult({ delayMs: 120, isLikelyCut: true, cutPositionS: 2707 }))).toBe(true);
+    // Weak or implausible stays out, cut or no cut.
+    expect(isAutoFillable(makeResult({ delayMs: 120, isLikelyCut: true, cutPositionS: 2707, confidence: 0.3 }))).toBe(false);
     expect(isAutoFillable(makeResult({ delayMs: 120, isLikelyCut: true }))).toBe(false);
   });
 

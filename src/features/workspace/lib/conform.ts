@@ -75,8 +75,7 @@ export function measuredAsDifferentCut(file: ExternalFile): boolean {
 }
 
 /** What separates the dub from its video is minor cuts and nothing else: a
- *  second or two of black each, as the engine sized them. Fix minor cuts
- *  takes these without being asked. */
+ *  second or two of black each, as the engine sized them. */
 export function measuredAsMinorCuts(file: ExternalFile): boolean {
   const cut = measurementsOf(file).filter((m) => {
     if (m.error) return false;
@@ -93,8 +92,8 @@ export function measuredAsSlip(file: ExternalFile): boolean {
   return stepped.length > 0 && stepped.every((m) => m.isMinorSlip === true);
 }
 
-/** Offered Fix minor cuts, and fixed after measuring when that is on: a row
- *  Conform is offered for whose cuts are all minor. */
+/** Offered Fix minor cuts: a row Conform is offered for whose cuts are all
+ *  minor. */
 export function offersMinorFix(file: ExternalFile | undefined, video: VideoFile | undefined): boolean {
   return offersConform(file, video) && Boolean(file) && measuredAsMinorCuts(file!);
 }

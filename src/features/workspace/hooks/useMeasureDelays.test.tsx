@@ -74,7 +74,7 @@ describe("useMeasureDelays", () => {
     expect(await start({ windowSeconds: 45, windowCount: 12, maxOffsetMs: 60000, cutCheck: false })).toMatchObject({ windowCount: 12, findCuts: false });
   });
 
-  it("has a pair that is not one clean delay laid along its timeline, unless listing the cuts is off", async () => {
+  it("never has a film read from start to end unless the whole-timeline scan is on", async () => {
     const start = async (measurement?: MeasurementSettings) => {
       measureDelaysStart.mockClear();
       const { hook } = setup([video("v1", "H:\\Shows\\E01.mkv")], [dub("a1", "H:\\Dubs\\E01.hin.mka", "v1")], measurement);
@@ -82,11 +82,12 @@ describe("useMeasureDelays", () => {
       await act(() => hook.result.current.start({ force: true }));
       return measureDelaysStart.mock.calls[0][0] as MeasureStartRequest;
     };
-    // As AudioSyncMaster asks by default, so the two measure a pair the same way.
-    expect(await start()).toMatchObject({ timeline: true, fast: false });
-    expect(await start({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, cutTimeline: false })).toMatchObject({ timeline: false });
-    // The whole-timeline scan reads every pair, so it asks for the timeline whatever that says.
-    expect(await start({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, cutTimeline: false, fullTimeline: true })).toMatchObject({ timeline: true });
+    // The cut check on: the engine places cuts from short samples.
+    expect(await start()).toMatchObject({ timeline: false, fast: false, findCuts: true });
+    // As older versions saved it, with every option on: still the samples.
+    const older = { windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, cutCheck: true, cutTimeline: true, fullTimeline: true, fixMinorCuts: true };
+    expect(await start(older)).toMatchObject({ timeline: false, findCuts: true });
+    expect(await start({ windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, wholeTimeline: true })).toMatchObject({ timeline: true });
   });
 
   it("does not search wider a pair the engine searched that far itself, and says how the run ended", async () => {

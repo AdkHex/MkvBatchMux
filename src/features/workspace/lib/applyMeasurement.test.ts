@@ -86,8 +86,19 @@ describe("applyMeasurement", () => {
     });
   });
 
-  it("never auto-fills a likely-cut result", () => {
-    // No single offset aligns the two files.
+  it("stages the delay before a cut, and keeps where each cut is for the row's warning", () => {
+    const edit = (description: string, check = false) => ({ description, check }) as NonNullable<SyncResult["edits"]>[number];
+    const updated = apply(
+      makeFile(),
+      makeResult({ delayMs: 350, isLikelyCut: true, cutPositionS: 1498.5, cutUncertaintyS: 13.3, edits: [edit("0:24:58.512: the dub is missing 500 ms"), edit("1:04:53.301: the dub is missing 1.000 s", true)] }),
+    );
+    expect(updated.pendingDelay).toBe(-0.35);
+    expect(updated.delay).toBeUndefined();
+    expect(updated.measuredDelay).toMatchObject({ isLikelyCut: true, cuts: ["0:24:58.512: the dub is missing 500 ms", "(check) 1:04:53.301: the dub is missing 1.000 s"] });
+  });
+
+  it("does not fill in a delay where the offset never settles", () => {
+    // No one place accounts for the jump, so no stretch of the film has this delay.
     const updated = apply(makeFile(), makeResult({ delayMs: 87.7, isLikelyCut: true }));
     expect(updated.delay).toBeUndefined();
     expect(updated.delayProvenance).not.toBe("measured");
@@ -95,7 +106,7 @@ describe("applyMeasurement", () => {
     expect(updated.measuredDelay?.isLikelyCut).toBe(true);
   });
 
-  it("stages a cut result when the user explicitly confirms it", () => {
+  it("stages a withheld result when the user explicitly confirms it", () => {
     const updated = apply(makeFile(), makeResult({ delayMs: 87.7, isLikelyCut: true }), {
       allowCut: true,
     });

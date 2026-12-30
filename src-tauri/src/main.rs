@@ -112,10 +112,11 @@ struct MeasurementSettings {
     // saving the options writes them back. Each defaults to absent, so a
     // setting.json from before them loads, and an absent one means the
     // frontend's default (off; render; the dub's own codec; beside the dub).
-    /// Lay every pair along its whole timeline (Preferences › Measurement).
+    /// Read every film from start to end (Preferences › Measurement). Older
+    /// versions' `fullTimeline` is not read: saved on, it kept measuring slow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    full_timeline: Option<bool>,
-    /// Call a step between the windows a different cut. Absent: on.
+    whole_timeline: Option<bool>,
+    /// Warn of a step between the windows, a different cut. Absent: on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cut_check: Option<bool>,
     /// Conforming a dub to another cut: "render" or "lossless".
@@ -137,7 +138,7 @@ impl Default for MeasurementSettings {
             // AudioSyncMaster's own (ENGINE_DEFAULTS in src/shared/types/audiosync.ts);
             // a pair further out than this is searched again wider.
             max_offset_ms: 60000.0,
-            full_timeline: None,
+            whole_timeline: None,
             cut_check: None,
             conform_mode: None,
             conform_codec: None,

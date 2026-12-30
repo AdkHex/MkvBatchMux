@@ -7,8 +7,9 @@ import { toast as sonner } from "sonner";
 export interface ToastInput {
   title: string;
   description?: string;
-  /** "destructive" is a failure: red icon, and it stays a little longer. */
-  variant?: "default" | "destructive";
+  /** "destructive" is a failure: red icon. "warning" worked, with something to look at: amber
+   *  icon. Both stay a little longer. */
+  variant?: "default" | "warning" | "destructive";
   duration?: number;
   action?: { label: string; onClick: () => void };
 }
@@ -16,8 +17,9 @@ export interface ToastInput {
 export function toast({ title, description, variant, duration, action }: ToastInput) {
   const options = {
     description,
-    duration: duration ?? (variant === "destructive" ? 6000 : 4000),
+    duration: duration ?? (variant === "destructive" || variant === "warning" ? 6000 : 4000),
     action: action ? { label: action.label, onClick: action.onClick } : undefined,
   };
-  return variant === "destructive" ? sonner.error(title, options) : sonner(title, options);
+  if (variant === "destructive") return sonner.error(title, options);
+  return variant === "warning" ? sonner.warning(title, options) : sonner(title, options);
 }

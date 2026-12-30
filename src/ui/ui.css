@@ -540,6 +540,7 @@ svg { flex-shrink: 0; }
 [data-sonner-toast].mbm-toast [data-close-button] { background: var(--flyout); border-color: var(--flyout-stroke); color: var(--text-2); }
 [data-sonner-toast].mbm-toast[data-type="success"] [data-icon] { color: var(--ok); }
 [data-sonner-toast].mbm-toast[data-type="error"] [data-icon] { color: var(--bad); }
+[data-sonner-toast].mbm-toast[data-type="warning"] [data-icon] { color: var(--warn); }
 [data-sonner-toast].mbm-toast[data-type="info"] [data-icon] { color: var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 [data-sonner-toast].mbm-toast [data-close-button] { left: auto; right: 6px; top: 6px; transform: none; width: 24px; height: 24px; border: 0; background: transparent; }

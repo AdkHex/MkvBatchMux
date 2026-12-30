@@ -195,7 +195,7 @@ export const DEMO_OPTIONS: OptionsData = {
       Default_Favorite_Audio_Languages: ["jpn"],
     },
   ],
-  Measurement: { windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, fullTimeline: false },
+  Measurement: { windowSeconds: 45, windowCount: 6, maxOffsetMs: 60000, wholeTimeline: false },
   FavoritePresetId: 0,
   Dark_Mode: true,
   Attachment_Expert_Mode_Info_Message_Show: true,

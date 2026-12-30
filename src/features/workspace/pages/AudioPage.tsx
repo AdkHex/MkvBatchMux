@@ -374,37 +374,25 @@ export function AudioPage({ hidden, audioFiles, videoFiles, onAudioFilesChange, 
       }),
     });
 
-    // Cuts are said first, then the minor ones are mended: a second or two
-    // of black each is cut out of the dub or padded into it, and the mux
-    // takes the result. A different cut of the film is only said.
+    // Cuts are said, and nothing is done about them: Fix minor cuts and
+    // Conform change a dub, so they wait to be pressed.
     if (measureEnd.current.cancelled || measureEnd.current.failed) return;
     const cutFiles = files.filter((file) => measuredAsDifferentCut(file) && !measuredAsSlip(file) && !conformedFor(file, videoOf(file)));
     if (cutFiles.length === 0) return;
-    const minor = cutFiles.filter(measuredAsMinorCuts);
-    const major = cutFiles.length - minor.length;
-    const fixIds = (measurement?.fixMinorCuts ?? true) ? minor.filter((file) => offersMinorFix(file, videoOf(file))).map((file) => file.id) : [];
+    const minor = cutFiles.filter(measuredAsMinorCuts).length;
+    const major = cutFiles.length - minor;
     const parts = [
-      minor.length
-        ? `${minor.length} with minor cuts, a second or two of black each: ${
-            fixIds.length === minor.length
-              ? `fixing ${minor.length === 1 ? "it" : "them"} now, on ${minor.length === 1 ? "its" : "their"} own frames`
-              : fixIds.length > 0
-                ? `fixing ${fixIds.length} now; the ${minor.length - fixIds.length === 1 ? "other says" : "others say"} why not on ${minor.length - fixIds.length === 1 ? "its row" : "their rows"}`
-                : (measurement?.fixMinorCuts ?? true)
-                  ? `${minor.length === 1 ? "its row says" : "their rows say"} why ${minor.length === 1 ? "it" : "they"} can't be fixed as ${minor.length === 1 ? "it is" : "they are"}`
-                  : "Fix minor cuts mends them"
-          }`
-        : null,
-      major ? `${major} ${major === 1 ? "is a different cut" : "are different cuts"} of the film: no one delay fits, so none was filled in. See the row, then Conform it here or open the pair in AudioSyncMaster's Dub sync` : null,
+      minor ? `${minor} with minor cuts, a second or two of black each` : null,
+      major ? `${major} ${major === 1 ? "is a different cut" : "are different cuts"} of the film` : null,
     ].filter(Boolean);
-    shell.log(`Cuts: ${parts.join("; ")}`);
+    const advice = "A delay is right only up to the first cut; the row says where. No file was changed";
+    shell.log(`Cuts: ${parts.join("; ")}. ${advice}`);
     toast({
       title: `${cutFiles.length} ${cutFiles.length === 1 ? "dub has" : "dubs have"} cuts`,
-      description: `${parts.join(". ")}.`,
-      variant: major ? "destructive" : undefined,
+      description: `${parts.join(". ")}. ${advice}.`,
+      variant: "warning",
     });
-    if (fixIds.length > 0) void beginConform(fixIds, { lossless: true });
-  }, [isMeasuring, shell, currentReferenceFor, videoOf, measureEnd, measurement?.fixMinorCuts, beginConform]);
+  }, [isMeasuring, shell, currentReferenceFor, videoOf, measureEnd]);
 
   // ---------------------------------------------------------- measurement
 

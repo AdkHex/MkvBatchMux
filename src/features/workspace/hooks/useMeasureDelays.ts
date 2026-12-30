@@ -84,7 +84,7 @@ export function useMeasureDelays({
   const planRef = useRef<Map<string, PlannedMeasurement>>(new Map());
   const forcedRef = useRef(false);
   // Fixed for the length of a run, so changing Settings mid-run cannot mix routes.
-  const fullTimelineRef = useRef(false);
+  const wholeTimelineRef = useRef(false);
   const passRef = useRef<"measure" | "wide">("measure");
   // Pairs the survey could not place, for the wide search that follows it.
   const retryKeysRef = useRef<Set<string>>(new Set());
@@ -155,7 +155,7 @@ export function useMeasureDelays({
       scansRef.current.push(scan);
       scannedByMeasureRef.current.add(key);
     }
-    if (passRef.current === "measure" && !fullTimelineRef.current) {
+    if (passRef.current === "measure" && !wholeTimelineRef.current) {
       // A failure the engine could not pin to one track reaches every track of that file still
       // waiting (audiosync.rs); the track's own result, arriving after, takes it back off.
       if (needsWiderSearch(result)) retryKeysRef.current.add(key);
@@ -177,10 +177,8 @@ export function useMeasureDelays({
     onChangeRef.current(next);
   }, []);
 
-  /** Sum up what the timeline found across the run, as the closing toast. `everyPair` is the
-   *  whole-timeline scan, which read each pair; without it only the pairs that were not one
-   *  clean delay were laid along their timeline, so only what those hold is said. */
-  const reportFindings = useCallback((cancelled: boolean, everyPair = true) => {
+  /** Sum up what the whole-timeline scan found across the run, as the closing toast. */
+  const reportFindings = useCallback((cancelled: boolean) => {
     const scans = scansRef.current;
     const withCuts = scans.filter((scan) => scan.cuts.length > 0).length;
     const rateChanges = scans.filter((scan) => !scan.error && isRateChange(scan)).length;
@@ -191,14 +189,12 @@ export function useMeasureDelays({
       failed > 0 ? `${failed} could not be scanned` : null,
     ].filter(Boolean);
     toast({
-      title: cancelled ? "Timeline scan cancelled" : everyPair ? "Measurement and timeline scan complete" : "Measurement complete",
+      title: cancelled ? "Timeline scan cancelled" : "Measurement and timeline scan complete",
       description:
         findings.length > 0
-          ? `${everyPair ? `Of ${scans.length} pair(s): ` : ""}${findings.join(", ")}. Check the warnings on those rows, then Apply.`
-          : everyPair
-            ? `No cuts or frame-rate changes across ${scans.length} pair(s). Review the results, then Apply.`
-            : "Review the results, then Apply to fill in the delays.",
-      variant: withCuts > 0 || rateChanges > 0 || failed > 0 ? "destructive" : undefined,
+          ? `Of ${scans.length} pair(s): ${findings.join(", ")}. Check the warnings on those rows, then Apply.`
+          : `No cuts or frame-rate changes across ${scans.length} pair(s). Review the results, then Apply.`,
+      variant: failed > 0 ? "destructive" : withCuts > 0 || rateChanges > 0 ? "warning" : undefined,
     });
   }, []);
 
@@ -294,7 +290,7 @@ export function useMeasureDelays({
       if (payload.runId !== runIdRef.current) return;
 
       if (!payload.error && !payload.cancelled && passRef.current === "measure") {
-        if (fullTimelineRef.current) {
+        if (wholeTimelineRef.current) {
           const scanRunId = `${payload.runId}-scan`;
           runIdRef.current = scanRunId;
           if (await startScan(scanRunId)) return;
@@ -316,9 +312,8 @@ export function useMeasureDelays({
           description: "Delays measured before cancelling have been kept.",
         });
       } else if (scansRef.current.length > 0) {
-        // Laid along their timelines while measuring: every pair when the whole-timeline scan is
-        // on and had nothing left to scan, otherwise the ones that were not one clean delay.
-        reportFindings(false, fullTimelineRef.current);
+        // The whole-timeline scan is on, and measuring had laid every pair along its own already.
+        reportFindings(false);
       } else {
         // Measuring only records results, not the delay field itself.
         toast({
@@ -439,19 +434,18 @@ export function useMeasureDelays({
       };
       settingsRef.current = settings;
       maxWorkersRef.current = settings.maxWorkers;
-      fullTimelineRef.current = measurement?.fullTimeline ?? false;
+      wholeTimelineRef.current = measurement?.wholeTimeline ?? false;
       lastEndRef.current = { cancelled: false, failed: false };
-      // A pair that is not one clean delay is laid along its whole timeline, so its cuts come
-      // back listed; a clean pair never is. The whole-timeline scan then reads the clean ones too.
-      const timeline = fullTimelineRef.current || (measurement?.cutTimeline ?? true);
-
       try {
         await measureDelaysStart({
           runId,
           pairs: toMeasure.map((m) => m.pair),
           ...settings,
           fast: false,
-          timeline,
+          // Off, the engine places cuts from a few more short samples. On, a pair that is not one
+          // clean delay is read from start to end, and the scan after it reads the clean ones too:
+          // the whole of both files off the disk, however large the picture.
+          timeline: wholeTimelineRef.current,
         });
       } catch (error) {
         setIsMeasuring(false);

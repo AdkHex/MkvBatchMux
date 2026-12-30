@@ -199,20 +199,14 @@ export interface MeasurementSettings {
   windowSeconds: number;
   windowCount: number;
   maxOffsetMs: number;
-  /** Lay every pair along its whole timeline for cuts and frame-rate changes. Reads both files
-   *  end to end, minutes per film, so absent means off. Replaces `scanTimeline`, whose saved
-   *  `true` would otherwise keep the slow route on for everyone who ever pressed Save. */
-  fullTimeline?: boolean;
-  /** Call a step between the sample windows a different cut, and hold its delay back
-   *  (AudioSyncMaster's Cut check, on there by default too). Absent: on. */
+  /** Read every film from start to end for cuts and frame-rate changes, instead of short samples:
+   *  the whole file off the disk, minutes per film, so absent means off. A new name on purpose:
+   *  the `fullTimeline`, `cutTimeline` and `scanTimeline` older versions saved as `true` would
+   *  otherwise keep the slow route on for everyone who ever pressed Save. */
+  wholeTimeline?: boolean;
+  /** Warn when the offset jumps between the samples: a cut (AudioSyncMaster's Cut check, on
+   *  there by default too). Costs a few more short samples. Absent: on. */
   cutCheck?: boolean;
-  /** Lay a pair that is not one clean delay along its whole timeline, so every cut is listed
-   *  with where it is and how big (AudioSyncMaster's Whole-timeline check, on there by default
-   *  too). A clean pair is never read end to end for it. Absent: on. */
-  cutTimeline?: boolean;
-  /** After measuring, mend the dubs whose only difference is minor cuts (a second or two of
-   *  black each): cut or pad each on its own frames, as a new file the mux takes. Absent: on. */
-  fixMinorCuts?: boolean;
   /** Conforming a dub to another cut: "render" re-encodes it to the sample
    *  (the default), "lossless" cuts its own frames. Absent: render. */
   conformMode?: ConformMode;

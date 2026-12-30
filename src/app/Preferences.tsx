@@ -357,17 +357,11 @@ function MeasurementTab({ measurement, onChange }: { measurement: MeasurementSet
       )}
       <div className="group-h">Checks</div>
       <div className="group">
-        <Row h="Cut check" d="Calls a jump in the offset a cut and holds its delay back, as AudioSyncMaster does. Off, the delay before the jump is filled in with a note.">
+        <Row h="Cut check" d="Warns when the dub is cut differently from the video, and says about where. It only warns: the delay is the same with it on or off, and no file is changed.">
           <Toggle name="Cut check" on={measurement.cutCheck ?? true} onChange={(cutCheck) => set({ cutCheck })} />
         </Row>
-        <Row h="List the cuts" d="A pair that is not one clean delay is laid along its whole timeline, so every cut is listed with where it is and how big. A clean pair is never read end to end.">
-          <Toggle name="List the cuts" on={measurement.cutTimeline ?? true} onChange={(cutTimeline) => set({ cutTimeline })} />
-        </Row>
-        <Row h="Fix minor cuts" d="After measuring, a dub whose only difference is cuts of a second or two (black between scenes) is cut or padded at each, on its own frames, and the mux takes that file. Bigger cuts are only reported.">
-          <Toggle name="Fix minor cuts" on={measurement.fixMinorCuts ?? true} onChange={(fixMinorCuts) => set({ fixMinorCuts })} />
-        </Row>
-        <Row h="Whole-timeline scan" d="Reads every pair end to end, clean ones too, for cuts and frame-rate changes: minutes per film.">
-          <Toggle name="Whole-timeline scan" on={measurement.fullTimeline ?? false} onChange={(fullTimeline) => set({ fullTimeline })} />
+        <Row h="Whole-timeline scan" d="Slow: reads every film from start to end instead of short samples, minutes per film. It places each cut exactly and finds ones the samples can miss. Not needed for the delay.">
+          <Toggle name="Whole-timeline scan" on={measurement.wholeTimeline ?? false} onChange={(wholeTimeline) => set({ wholeTimeline })} />
         </Row>
       </div>
       <div className="group-h">Conforming a dub to another cut</div>

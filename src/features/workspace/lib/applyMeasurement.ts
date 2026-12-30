@@ -36,6 +36,10 @@ export function buildMeasuredDelay(
     ...(result.method ? { method: result.method } : {}),
     ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
     ...(result.isMinorSlip ? { isMinorSlip: true } : {}),
+    // Where every cut is, in the engine's words. A whole-timeline plan carries its own list.
+    ...(result.edits && result.edits.length > 0 && !result.timeline
+      ? { cuts: result.edits.map((edit) => `${edit.check ? "(check) " : ""}${edit.description}`) }
+      : {}),
     ...(result.isMinorCuts ? { isMinorCuts: true, cutCount: result.cutCount ?? null, largestCutMs: result.largestCutMs ?? null } : {}),
     ...(result.windowDetails && result.windowDetails.length > 0
       ? { windows: result.windowDetails, agreeingWindows: result.agreeingWindows ?? null }
@@ -50,7 +54,7 @@ export interface ApplyMeasurementInput {
   trackId: number | null;
   referenceTrack: number;
   measuredAt: string;
-  /** Apply a delay the rules would otherwise withhold (a likely-cut pair).
+  /** Apply a delay the rules would otherwise withhold (a weak or implausible one).
    *  Only ever set by an explicit user confirmation. */
   allowCut?: boolean;
   /** Override a hand-typed delay. Only set by an explicit per-row re-measure. */
@@ -141,7 +145,7 @@ export function applyMeasuredDelay(file: ExternalFile, trackId: number | null): 
   };
 }
 
-/** Accept a measurement the rules withheld (likely cut, implausible offset, weak correlation) straight into the delay field.
+/** Accept a measurement the rules withheld (an offset that never settles, an implausible one, a weak correlation) straight into the delay field.
  *  Keeps the original stored record rather than rebuilding it, so the frame-rate diagnosis fields aren't dropped. */
 export function acceptWithheldMeasurement(file: ExternalFile, trackId: number | null): ExternalFile {
   const measured =
@@ -172,6 +176,7 @@ export function acceptWithheldMeasurement(file: ExternalFile, trackId: number | 
       isMinorCuts: measured.isMinorCuts ?? false,
       cutCount: measured.cutCount ?? null,
       largestCutMs: measured.largestCutMs ?? null,
+      cutPositionS: measured.cutPositionS ?? null,
       isRateMismatch: measured.isRateMismatch,
       primaryFps: measured.primaryFps,
     },

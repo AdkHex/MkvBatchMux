@@ -24,10 +24,8 @@ export function clampMeasurement(measurement: MeasurementSettings): MeasurementS
     windowCount: clampWindowCount(measurement.windowCount),
     windowSeconds: clampWindowSeconds(measurement.windowSeconds),
     maxOffsetMs: clampMaxOffsetSeconds(measurement.maxOffsetMs / 1000) * 1000,
-    fullTimeline: measurement.fullTimeline ?? false,
+    wholeTimeline: measurement.wholeTimeline ?? false,
     cutCheck: measurement.cutCheck ?? true,
-    cutTimeline: measurement.cutTimeline ?? true,
-    fixMinorCuts: measurement.fixMinorCuts ?? true,
   };
 }
 

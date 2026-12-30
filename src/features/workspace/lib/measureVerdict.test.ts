@@ -52,10 +52,10 @@ describe("measureStatus", () => {
     expect(measureStatus(minor, { pending: false })).toEqual({ s: "warn", text: "2 minor cuts" });
     expect(measureStatus(m({ isLikelyCut: true, isMinorCuts: true, cutCount: 1, largestCutMs: 500 }), { pending: false }).text).toBe("Minor cut");
     const finding = measureFindings(minor)[0];
-    expect(finding.line).toBe("2 small cuts, the largest 1.00 s, the first at 0:10:12.000. Fix minor cuts mends them.");
+    expect(finding.line).toBe("2 small cuts, the largest 1.00 s, the first at 0:10:12.000. The delay is right up to there. Fix minor cuts mends them.");
     expect(finding.fix).toContain("without re-encoding");
-    // Still held back: one delay is right only up to the first cut.
-    expect(isWithheld(minor)).toBe(true);
+    // A warning, not a refusal: the delay is right up to the first cut.
+    expect(isWithheld(minor)).toBe(false);
     expect(measureFindings(minor).some((f) => f.word === "Different cut")).toBe(false);
     expect(measureStatus(m({ isLikelyCut: true, cutPositionS: 612, cutMagnitudeMs: -42000 }), { pending: false }).text).toBe("Different cut");
   });
@@ -98,6 +98,21 @@ describe("measureFindings", () => {
     expect(cut.word).toBe("Different cut");
     expect(cut.line).toContain("12.480 s");
     expect(cut.line).toContain("41:07");
+    expect(cut.line).toContain("The delay is right up to there");
+  });
+
+  it("lists every cut the samples found, and says the place is approximate", () => {
+    const [cut] = measureFindings(m({ isLikelyCut: true, cutPositionS: 2707.03, cutUncertaintyS: 13.8, cutMagnitudeMs: -45000, cuts: ["first", "second"] }));
+    expect(cut.line).toBe("The offset jumps by 45.000 s at about 0:45:07. The delay is right up to there, not after. The first of 2 cuts.");
+    expect(cut.list).toEqual(["first", "second"]);
+  });
+
+  it("says a frame-rate conversion as well as a cut, and a weak match as well as one", () => {
+    const words = (measured: MeasuredDelay) => measureFindings(measured).map((finding) => finding.word);
+    expect(words(m({ isLikelyCut: true, cutPositionS: 2996, isRateMismatch: true, rateSourceFps: 24, rateTargetFps: 23.976 }))).toEqual(["Different cut", "24 → 23.976 fps"]);
+    const weak = m({ isLikelyCut: true, cutPositionS: 2996, confidence: 0.3 });
+    expect(words(weak)).toEqual(["Different cut", "Weak match"]);
+    expect(measureFindings(weak)[0].line).toContain("Not filled in.");
   });
 
   it("says a clean timeline scan found no cuts", () => {
@@ -110,8 +125,9 @@ describe("measureFindings", () => {
 });
 
 describe("isWithheld", () => {
-  it("holds back cuts, weak matches and implausible offsets, never failures", () => {
+  it("holds back weak matches, implausible offsets and ones that never settle, never failures or a placed cut", () => {
     expect(isWithheld(m({ isLikelyCut: true }))).toBe(true);
+    expect(isWithheld(m({ isLikelyCut: true, cutPositionS: 2467 }))).toBe(false);
     expect(isWithheld(m({ confidence: 0.2 }))).toBe(true);
     expect(isWithheld(m({ engineDelayMs: 301_000 }))).toBe(true);
     expect(isWithheld(m({ error: "x" }))).toBe(false);
@@ -156,8 +172,8 @@ describe("a minor slip", () => {
     expect(finding?.line).toBe("The offset moves by 42 ms at 1:02:03.500, about a frame. Delay filled in.");
   });
 
-  it("leaves a real cut withheld", () => {
-    expect(isWithheld(m({ isLikelyCut: true, isMinorSlip: false, cutMagnitudeMs: 3000 }))).toBe(true);
+  it("leaves a real cut a different cut", () => {
+    expect(measureStatus(m({ isLikelyCut: true, isMinorSlip: false, cutPositionS: 3723.5, cutMagnitudeMs: 3000 }), { pending: true }).text).toBe("Different cut");
   });
 });
 

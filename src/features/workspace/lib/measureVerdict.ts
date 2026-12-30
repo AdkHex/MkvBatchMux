@@ -18,6 +18,7 @@ import {
   formatRateDrift,
   isBlockingCut,
   isUnconvincing,
+  isUnplacedCut,
   rateConversionFor,
 } from "./delayConversion";
 import { LIP_SYNC_VISIBLE_MS, describeCut, formatClock, formatSpan, isRateChange, timelineDisagreementMs } from "./timelineScan";
@@ -61,20 +62,31 @@ function editsWord(edits: TimelineEdit[]): string {
 /** The word a row with minor cuts shows: "Minor cut", "3 minor cuts". */
 export const minorCutsWord = (count: number) => (count === 1 ? "Minor cut" : `${count} minor cuts`);
 
-/** Cuts of a second or two each and nothing else: shown, then mended. `places`
- *  lists them when the timeline did; `firstAtS` is where the first one is. */
-function minorCutsFinding(m: MeasuredDelay, places: string[] | null, firstAtS: number | null, opening: string | null): Finding {
+/** Where a cut is, as closely as it is known: "0:45:07.034" from a timeline,
+ *  "about 0:45:07" from the sample windows, which place it within seconds. */
+function cutPlace(atS: number, uncertaintyS: number | null | undefined): string {
+  return uncertaintyS != null && uncertaintyS >= 0.5 ? `about ${formatClock(Math.round(atS)).slice(0, -4)}` : formatClock(atS);
+}
+
+/** Every cut the sample windows found, as a finding lists them. */
+function windowCuts(m: MeasuredDelay): string[] | null {
+  if (!m.cuts || m.cuts.length === 0) return null;
+  return m.cuts.length > LISTED_CUTS ? [...m.cuts.slice(0, LISTED_CUTS), `…and ${m.cuts.length - LISTED_CUTS} more.`] : m.cuts;
+}
+
+/** Cuts of a second or two each and nothing else. `places` lists them;
+ *  `at` is where the first one is. */
+function minorCutsFinding(m: MeasuredDelay, places: string[] | null, at: string | null, opening: string | null): Finding {
   const count = Math.max(1, m.cutCount ?? places?.length ?? 1);
   const largest = m.largestCutMs != null ? `${(m.largestCutMs / 1000).toFixed(2)} s` : null;
-  const at = firstAtS !== null ? formatClock(firstAtS) : null;
   const sized = largest ? (count === 1 ? ` of ${largest}` : `, the largest ${largest}`) : "";
   return {
     tone: "warn",
     word: minorCutsWord(count),
-    line: `${count === 1 ? "One small cut" : `${count} small cuts`}${sized}${at ? `, ${count === 1 ? "" : "the first "}at ${at}` : ""}. Fix minor cuts mends ${count === 1 ? "it" : "them"}.`,
-    cause: `The dub follows the video except for ${count === 1 ? "one small cut" : `${count} small cuts`}${sized}: a second or two of black between scenes, or at an act break, that one master holds and the other does not.${opening ? ` It starts at ${opening}${places ? ", then:" : "."}` : ""} One delay lines up only the part before ${at ?? "the first cut"}, so it was not filled in.`,
+    line: `${count === 1 ? "One small cut" : `${count} small cuts`}${sized}${at ? `, ${count === 1 ? "" : "the first "}at ${at}. The delay is right up to there` : ""}. Fix minor cuts mends ${count === 1 ? "it" : "them"}.`,
+    cause: `The dub follows the video except for ${count === 1 ? "one small cut" : `${count} small cuts`}${sized}: a second or two of black between scenes, or at an act break, that one master holds and the other does not.${opening ? ` It starts at ${opening}${places ? ", then:" : "."}` : ""} One delay lines up only the part before ${at ?? "the first cut"}; after it the dub is out by what was cut.`,
     ...(places ? { list: places } : {}),
-    fix: "Fix minor cuts cuts or pads the dub at each one on its own frames, without re-encoding where its codec allows, as a new file beside it, and checks the result against the video; the mux then takes that file. It runs by itself after measuring unless turned off in Preferences › Measurement.",
+    fix: "Fix minor cuts cuts or pads the dub at each one on its own frames, without re-encoding where its codec allows, as a new file beside it, and checks the result against the video; the mux then takes that file. Nothing is changed until you press it.",
   };
 }
 
@@ -132,7 +144,7 @@ export function measureFindings(m: MeasuredDelay, currentReferenceTrack?: number
     // A completed timeline scan lists every cut with its position, which says
     // more than the quick measurement's single split.
     const scannedForCuts = Boolean(m.timeline && !m.timeline.error);
-    // A slip of about a frame is reported but does not hold the delay back.
+    // A slip of about a frame is reported as one, not as a cut.
     const blockingCut = isBlockingCut(m);
     const conversion = m.isRateMismatch ? rateConversionFor(m) : null;
     // Checked before the others: a result this large is not a delay, and
@@ -156,26 +168,33 @@ export function measureFindings(m: MeasuredDelay, currentReferenceTrack?: number
         fix: `Nothing is needed for ordinary watching. To check, play a dialogue scene just after ${cutAt !== null ? formatClock(cutAt) : "the slip"}; the delay there differs by ${size}.`,
       });
     }
-    if (!implausible && blockingCut && !scannedForCuts && m.isMinorCuts) out.push(minorCutsFinding(m, null, m.cutPositionS ?? null, null));
+    if (!implausible && blockingCut && !scannedForCuts && m.isMinorCuts) out.push(minorCutsFinding(m, windowCuts(m), m.cutPositionS != null ? cutPlace(m.cutPositionS, m.cutUncertaintyS) : null, null));
     if (!implausible && blockingCut && !scannedForCuts && !m.isMinorCuts) {
-      const cutAt = m.cutPositionS ?? null;
+      const cutAt = m.cutPositionS != null ? cutPlace(m.cutPositionS, m.cutUncertaintyS) : null;
+      const places = windowCuts(m);
+      const more = (m.cuts?.length ?? 0) > 1 ? ` The first of ${m.cuts!.length} cuts.` : "";
       out.push({
         tone: "warn",
         word: "Different cut",
         line:
           cutAt !== null
-            ? `The offset jumps${m.cutMagnitudeMs != null ? ` by ${(Math.abs(m.cutMagnitudeMs) / 1000).toFixed(3)} s` : ""} at ${formatClock(cutAt)}. Not filled in.`
+            ? `The offset jumps${m.cutMagnitudeMs != null ? ` by ${(Math.abs(m.cutMagnitudeMs) / 1000).toFixed(3)} s` : ""} at ${cutAt}. ${weak ? "Not filled in." : "The delay is right up to there, not after."}${more}`
             : `The offset keeps changing${m.driftMsPerS != null ? `, ${perHour(m.driftMsPerS)}` : ""}. Not filled in.`,
         cause: `${
           cutAt !== null
-            ? `The offset jumps${m.cutMagnitudeMs != null ? ` by ${(Math.abs(m.cutMagnitudeMs) / 1000).toFixed(3)} s` : ""} at ${formatClock(cutAt)}${m.cutUncertaintyS != null && m.cutUncertaintyS >= 0.5 ? ` (±${m.cutUncertaintyS.toFixed(0)} s)` : ""}: the delay before it is not the delay after it. That means the two files`
+            ? `The offset jumps${m.cutMagnitudeMs != null ? ` by ${(Math.abs(m.cutMagnitudeMs) / 1000).toFixed(3)} s` : ""} at ${cutAt}${m.cutUncertaintyS != null && m.cutUncertaintyS >= 0.5 ? ` (±${m.cutUncertaintyS.toFixed(0)} s)` : ""}: the delay before it is not the delay after it. That means the two files`
             : `The offset does not stay put: it changes${m.driftMsPerS !== null ? ` by ${m.driftMsPerS.toFixed(3)} ms every second (${perHour(m.driftMsPerS)})` : ""}, far faster than any frame-rate conversion can explain. That means the two files`
-        } do not hold the same material end to end — scenes added or removed, an extended cut against a theatrical one, or recap footage only one of them has. Nothing was filled in, because no single delay and no stretch can align them.${m.rateExplanation ? ` ${m.rateExplanation}` : ""}`,
-        fix: "Pair this audio with the release it was made for — matching runtimes are the quick check. If you have to keep this pairing, cut or pad the audio to match the video outside the app first; muxing it as-is will drift further out the longer it plays.",
+        } do not hold the same material end to end — scenes added or removed, an extended cut against a theatrical one, or recap footage only one of them has. ${
+          cutAt !== null
+            ? "The delay lines up the part before the cut; no single delay aligns the rest."
+            : "Nothing was filled in, because no single delay and no stretch can align them."
+        }${m.rateExplanation ? ` ${m.rateExplanation}` : ""}`,
+        ...(places ? { list: places } : {}),
+        fix: `Pair this audio with the release it was made for — matching runtimes are the quick check. If you have to keep this pairing, Conform cuts or pads the dub to this video as a new file; muxed with the delay alone, ${cutAt !== null ? `everything after ${cutAt} is out of sync` : "it is out of sync for most of the film"}.`,
       });
     }
     // Ranked below the two structural problems, which explain themselves more specifically.
-    if (!implausible && !blockingCut && weak)
+    if (!implausible && weak && !isUnplacedCut(m))
       out.push({
         tone: "warn",
         word: "Weak match",
@@ -183,7 +202,9 @@ export function measureFindings(m: MeasuredDelay, currentReferenceTrack?: number
         cause: `The analysis never found a clear peak — the sample windows disagreed with each other, so at ${formatConfidence(m.confidence)} the offset beside this is not a measurement of anything and was not filled in. It usually means the two files share little audible material: a heavily re-mixed dub, a reference track that is music and effects only, a different encode, or simply the wrong pairing.`,
         fix: "Check this audio really belongs to this video, then pick a reference track with dialogue in it and measure again. If it stays low, set the delay by hand after listening to both at the same timestamp — Apply anyway accepts this number unchanged rather than improving it.",
       });
-    if (!blockingCut && m.isRateMismatch)
+    // With a cut as well, both are said: the conversion is needed either way.
+    // A timeline scan says its own.
+    if ((!blockingCut || !scannedForCuts) && m.isRateMismatch)
       out.push({
         tone: "warn",
         word:
@@ -257,7 +278,7 @@ function timelineFindings(m: MeasuredDelay): Finding[] {
   if (editCount > 0) {
     const lines = edits ? edits.slice(0, LISTED_CUTS).map((edit) => `${edit.check ? "(check) " : ""}${edit.description}`) : scan.cuts.slice(0, LISTED_CUTS).map(describeCut);
     if (editCount > LISTED_CUTS) lines.push(`…and ${editCount - LISTED_CUTS} more (see Timeline details).`);
-    if (m.isMinorCuts) out.push(minorCutsFinding(m, lines, firstAtS, opening));
+    if (m.isMinorCuts) out.push(minorCutsFinding(m, lines, formatClock(firstAtS), opening));
     else out.push({
       tone: "warn",
       word: edits ? editsWord(edits) : `${editCount} ${editCount === 1 ? "cut" : "cuts"}`,
@@ -319,7 +340,7 @@ function timelineFindings(m: MeasuredDelay): Finding[] {
 /** Whether a measurement's delay was held back from Apply (the old
  *  "Apply anyway" rule). */
 export function isWithheld(m: MeasuredDelay): boolean {
-  return !m.error && (isImplausible(m) || isBlockingCut(m) || isWeak(m));
+  return !m.error && (isImplausible(m) || isUnplacedCut(m) || isWeak(m));
 }
 
 /** The Status column for one measured file or track. */

@@ -20,21 +20,28 @@ export function sourceDelayMs(result: Pick<SyncResult, "delayMs" | "delayAtStart
 }
 
 /** Whether a result may be written into a delay field at all.
- *  Rejects likely cuts, implausible magnitudes, and low-confidence correlations — high confidence alone doesn't rule out a locked-on repeated phrase. */
+ *  Rejects implausible magnitudes, low-confidence correlations and an offset that never settles — high confidence alone doesn't rule out a locked-on repeated phrase.
+ *  A cut whose place is known does not: the delay is right up to it, and the row warns of what comes after. */
 export function isAutoFillable(result: SyncResult): boolean {
   if (result.error) return false;
   const delay = sourceDelayMs(result);
   if (delay === null) return false;
-  if (isBlockingCut(result)) return false;
+  if (isUnplacedCut(result)) return false;
   if (Math.abs(delay) > MAX_PLAUSIBLE_OFFSET_MS) return false;
   if (isUnconvincing(result)) return false;
   return true;
 }
 
-/** A cut that keeps the delay out of the field: any step the engine did not call a minor slip.
- *  A slip of about a frame cannot be seen, so the delay before it is still worth applying. */
+/** The dub is cut differently from the video: any step the engine did not call a minor slip.
+ *  One delay is right only up to the first; a slip of about a frame cannot be seen. */
 export function isBlockingCut(measured: { isLikelyCut?: boolean | null; isMinorSlip?: boolean | null }): boolean {
   return Boolean(measured.isLikelyCut) && !measured.isMinorSlip;
+}
+
+/** The offset keeps moving and no one place accounts for it, so there is no stretch the delay is
+ *  right for: the one kind of cut that keeps it out of the field. */
+export function isUnplacedCut(measured: { isLikelyCut?: boolean | null; isMinorSlip?: boolean | null; cutPositionS?: number | null }): boolean {
+  return isBlockingCut(measured) && (measured.cutPositionS ?? null) === null;
 }
 
 /** Whether the survey failed to place the pair at all, so a wider search may find it: no delay,
@@ -336,11 +343,11 @@ export function formatRateDrift(conversion: RateConversion): string {
 export function withheldReason(
   measured: Pick<
     MeasuredDelay,
-    "isLikelyCut" | "isMinorSlip" | "engineDelayMs" | "confidence" | "error"
+    "isLikelyCut" | "isMinorSlip" | "cutPositionS" | "engineDelayMs" | "confidence" | "error"
   >,
 ): string | null {
   if (measured.error) return measured.error;
-  if (isBlockingCut(measured)) {
+  if (isUnplacedCut(measured)) {
     return "These look like different cuts, so no single delay aligns them.";
   }
   if (Math.abs(measured.engineDelayMs) > MAX_PLAUSIBLE_OFFSET_MS) {
