@@ -102,7 +102,7 @@ the same analysis engine as
 [AudioSyncMaster](https://github.com/AdkHex/AudioSyncMaster), and is built to
 report the **same number** for the same files:
 
-- The engine is pinned to an AudioSyncMaster **release** (`v2.25.0`), never to
+- The engine is pinned to an AudioSyncMaster **release** (`v2.26.0`), never to
   its `main` branch. Settings → *Audio analysis engine* shows the stamp.
 - The measurement parameters (sample windows, window length, maximum offset)
   default to AudioSyncMaster's (6 × 45 s, 60 s) and are editable in Settings →
@@ -157,12 +157,22 @@ common) leaves the first windows with nothing to find. When the windows that
 found it agree, or one long window says where it sits, the pair is measured
 again with every window inside the dub: seconds, not a read of both files.
 
-Only a pair that is **not one clean delay** -- a window that found nothing
-where the dub has audio, a step, a drift, a frame-rate change, a weak match
--- is laid along its whole timeline, so its cuts come back listed. That reads
-both files end to end: around ten seconds for a fifteen-minute episode, longer
-for a film. *List the cuts* in Settings → *Delay measurement* turns it off,
-and such a pair is then reported from the windows alone.
+A dub at **another frame rate** from start to end (24 against 23.976 being
+the common one) is answered by the same windows, in a couple of seconds for a
+two-hour film: their offsets lie on the line of one conversion, and a cut
+anywhere would have moved every window after it off that line. Where the
+dub's speed was changed with its pitch kept, it holds no offset for longer
+than a few hundredths of a second; the delay is then good to a few
+milliseconds, not to the sample, and the row says so.
+
+Only a pair that is **neither one clean delay nor one clean conversion** -- a
+window that found nothing where the dub has audio, a step, a weak match -- is
+laid along its whole timeline, so its cuts come back listed. That reads both
+files end to end, ten minutes of each at a time side by side: around fifteen
+to twenty-five seconds for a two-hour film on a ten-core machine, and over a
+minute where a track is TrueHD, which cannot be read from the middle exactly.
+*List the cuts* in Settings → *Delay measurement* turns it off, and such a
+pair is then reported from the windows alone.
 
 ### Minor cuts: shown, then fixed
 
@@ -378,7 +388,7 @@ Both are build artifacts and are not committed.
 `package.json` names the AudioSyncMaster release the engine is built from:
 
 ```json
-"audiosyncEngine": { "repository": "AdkHex/AudioSyncMaster", "ref": "v2.25.0" }
+"audiosyncEngine": { "repository": "AdkHex/AudioSyncMaster", "ref": "v2.26.0" }
 ```
 
 CI checks that tag out, `fetch-engine` refuses a checkout at any other commit
